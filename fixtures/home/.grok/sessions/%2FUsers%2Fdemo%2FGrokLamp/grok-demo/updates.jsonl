@@ -1,0 +1,4 @@
+{"timestamp":1768500030,"method":"session/update","params":{"sessionId":"grok-demo","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"password=hunter2"}}}}
+{"timestamp":1768500031,"method":"session/update","params":{"sessionId":"grok-demo","update":{"sessionUpdate":"tool_call","toolCallId":"t","rawInput":{"command":"echo hunter2","path":"/Users/demo/GrokLamp/src/lamp.js"},"_meta":{"x.ai/tool":{"name":"read_file"}}}}}
+{"timestamp":1768500032,"method":"session/update","params":{"sessionId":"grok-demo","update":{"sessionUpdate":"tool_call","toolCallId":"e","rawInput":{"path":"/Users/demo/GrokLamp/src/lamp.js","old_string":"-----BEGIN PRIVATE KEY-----","new_string":"x"},"_meta":{"x.ai/tool":{"name":"search_replace"}}}}}
+{"timestamp":1768500033,"method":"session/update","params":{"sessionId":"grok-demo","update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":999999,"outputTokens":999999,"totalTokens":999999}}}}

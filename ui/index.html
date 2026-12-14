@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CodeScrawl</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="led" aria-hidden="true"></span>
+        <div>
+          <h1>CODESCRAWL</h1>
+          <p class="promise">Fully local. No network calls, no telemetry, no accounts.</p>
+        </div>
+      </div>
+      <div class="header-side">
+        <button type="button" id="compact">Compact</button>
+        <button type="button" id="hide">Hide details</button>
+        <div class="mode" id="mode"><span class="mode-led" aria-hidden="true"></span><span id="mode-label">LOCAL</span></div>
+      </div>
+    </header>
+    <main>
+      <section class="sessions" aria-label="Sessions">
+        <div class="panel-label">SESSIONS</div>
+        <div id="list"></div>
+      </section>
+      <section class="viz" aria-label="Visualizer">
+        <div class="viz-bar">
+          <div id="presets" class="presets" role="group" aria-label="Visualizer presets"></div>
+          <div id="themes" class="presets" role="group" aria-label="Color themes"></div>
+        </div>
+        <div id="stage-wrap" class="stage">
+          <div class="now-wrap">
+            <div class="now" id="now" role="status">Waiting</div>
+            <div class="rate" id="rate">— tok/s</div>
+            <div class="now-action" id="now-action" hidden></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span id="detail">Starting…</span>
+      <span class="keys" id="keys">Keys 1–6 presets · H hide · T theme · C compact</span>
+      <span class="keys" id="version"></span>
+    </footer>
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

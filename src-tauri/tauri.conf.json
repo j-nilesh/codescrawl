@@ -1,0 +1,50 @@
+{
+  "productName": "CodeScrawl",
+  "version": "1.1.0",
+  "identifier": "com.codescrawl.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "CodeScrawl",
+        "width": 1120,
+        "height": 700,
+        "minWidth": 860,
+        "minHeight": 560,
+        "resizable": true,
+        "fullscreen": false,
+        "backgroundColor": "#061008"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; base-uri 'none'; object-src 'none'; form-action 'none'",
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "deb", "appimage"],
+    "publisher": "Nilesh Jahagirdar",
+    "homepage": "https://github.com/j-nilesh/codescrawl",
+    "copyright": "Copyright (c) 2026 Nilesh Jahagirdar",
+    "licenseFile": "../LICENSE",
+    "category": "DeveloperTool",
+    "shortDescription": "Fully local coding-agent activity visualizer",
+    "longDescription": "CodeScrawl reads Claude Code, Codex, Gemini CLI, Grok Build, and GitHub Copilot CLI session logs on this computer and visualizes them. No network calls, no telemetry, no accounts.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  }
+}

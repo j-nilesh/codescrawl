@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "Local window permissions for the CodeScrawl UI",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:app:allow-version",
+    "allow-begin",
+    "allow-report-selftest",
+    "allow-start-demo",
+    "allow-set-compact"
+  ]
+}

@@ -1,0 +1,8 @@
+{"id":"c1","parentId":null,"timestamp":"2026-01-15T18:00:40.000Z","type":"session.start","data":{"context":{"cwd":"/Users/demo/CopaBay"},"sessionId":"cop1"}}
+{"id":"c2","parentId":"c1","timestamp":"2026-01-15T18:00:41.000Z","type":"assistant.message","data":{"content":"password=hunter2 sk-FAKE-secret"}}
+{"id":"c3","parentId":"c2","timestamp":"2026-01-15T18:00:42.000Z","type":"tool.execution_start","data":{"toolName":"bash","arguments":{"command":"echo ghp_FAKEtoken hunter2"}}}
+{"id":"c4","parentId":"c3","timestamp":"2026-01-15T18:00:43.000Z","type":"tool.execution_start","data":{"toolName":"apply_patch","arguments":{"path":"/Users/demo/CopaBay/src/bay.js","diff":"sk-FAKE-secret"}}}
+{"id":"c4b","parentId":"c4","timestamp":"2026-01-15T18:00:43.200Z","type":"tool.execution_start","data":{"toolName":"edit","arguments":{"path":"/Users/demo/CopaBay/src/bay.js","old_string":"password=hunter2","new_string":"ok"}}}
+{"id":"c4c","parentId":"c4b","timestamp":"2026-01-15T18:00:43.400Z","type":"tool.execution_start","data":{"toolName":"create","arguments":{"path":"/Users/demo/CopaBay/src/pier.js","contents":"BEGIN PRIVATE KEY"}}}
+{"id":"c5","parentId":"c4c","timestamp":"2026-01-15T18:00:44.000Z","type":"tool.execution_complete","data":{"toolCallId":"c4","output":"BEGIN PRIVATE KEY"}}
+{"id":"c6","parentId":"c5","timestamp":"2026-01-15T18:00:45.000Z","type":"assistant.idle","data":{}}

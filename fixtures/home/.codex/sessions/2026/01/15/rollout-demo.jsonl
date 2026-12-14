@@ -1,0 +1,13 @@
+{"timestamp":"2026-01-15T18:00:12.000Z","type":"session_meta","payload":{"id":"codex-demo","cwd":"/Users/demo/SignalGarden"}}
+{"timestamp":"2026-01-15T18:00:12.100Z","type":"event_msg","payload":{"type":"task_started"}}
+{"timestamp":"2026-01-15T18:00:12.200Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning","summary_text":"sk-FAKE-secret hunter2"}}}
+{"timestamp":"2026-01-15T18:00:12.300Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":"echo hunter2 && echo ghp_FAKEtoken"}}}
+{"timestamp":"2026-01-15T18:00:12.400Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":400,"cached_input_tokens":300,"output_tokens":20,"total_tokens":470}}}}
+{"timestamp":"2026-01-15T18:00:12.450Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":400,"cached_input_tokens":300,"output_tokens":20,"total_tokens":470}}}}
+{"timestamp":"2026-01-15T18:00:12.500Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"timestamp":"2026-01-15T18:00:12.600Z","type":"token_usage_record","payload":{"total_tokens":999999,"output_tokens":999999}}
+{"timestamp":"2026-01-15T18:00:13.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: /Users/demo/SignalGarden/src/oscillator.js\n@@\n-password=hunter2\n+ok\n*** End Patch"}}
+{"timestamp":"2026-01-15T18:00:13.200Z","type":"event_msg","payload":{"type":"patch_apply_end"}}
+{"timestamp":"2026-01-15T18:00:13.400Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","changes":{"/Users/demo/SignalGarden/src/oscillator.js":{"type":"update","unified_diff":"@@ password=hunter2"}}}}}
+{"timestamp":"2026-01-15T18:00:13.800Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":300,"output_tokens":40,"total_tokens":640}}}}
+{"timestamp":"2026-01-15T18:00:14.000Z","type":"event_msg","payload":{"type":"task_complete"}}

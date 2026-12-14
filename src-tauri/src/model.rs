@@ -1,0 +1,96 @@
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Thinking,
+    Tool,
+    Edit,
+    Idle,
+    Tokens,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Thinking => "thinking",
+            Kind::Tool => "tool",
+            Kind::Edit => "edit",
+            Kind::Idle => "idle",
+            Kind::Tokens => "token",
+        }
+    }
+
+    pub fn status(self) -> &'static str {
+        match self {
+            Kind::Thinking => "thinking",
+            Kind::Tool => "tool call",
+            Kind::Edit => "editing",
+            Kind::Idle => "idle",
+            Kind::Tokens => "",
+        }
+    }
+}
+
+/// Normalized activity. `tool` and `file` are allowlisted; adapters must not
+/// put commands, prompts, arguments, or tool output in either field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub ts_ms: i64,
+    pub kind: Kind,
+    pub tool: Option<String>,
+    pub file: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SessionView {
+    pub id: String,
+    pub source: String,
+    pub label: String,
+    pub project: String,
+    pub status: String,
+    pub action: String,
+    pub tokens: Option<u64>,
+    pub since_open: bool,
+    pub output: Option<u64>,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReplayItem {
+    pub ts_ms: i64,
+    pub seq: u64,
+    pub session_index: usize,
+    pub kind: Kind,
+    pub status: String,
+    pub action: String,
+    pub tokens: Option<u64>,
+    pub since_open: bool,
+    pub output: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Prepared {
+    pub initial: Vec<SessionView>,
+    pub timeline: Vec<ReplayItem>,
+    #[allow(dead_code)]
+    pub finals: Vec<SessionView>,
+}
+
+pub const STALE_AFTER_MS: i64 = 30_000;
+pub const TAIL_BYTES: u64 = 256 * 1024;
+pub const HEAD_CAP: usize = 64 * 1024;
+
+pub fn empty_view(id: &str, source: &str, label: &str) -> SessionView {
+    SessionView {
+        id: id.to_string(),
+        source: source.to_string(),
+        label: label.to_string(),
+        project: String::new(),
+        status: "idle".into(),
+        action: "Waiting".into(),
+        tokens: None,
+        since_open: false,
+        output: None,
+        active: false,
+    }
+}
