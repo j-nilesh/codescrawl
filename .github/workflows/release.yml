@@ -117,10 +117,86 @@ jobs:
       - name: Pack the draft release
         run: |
           set -eu
-          cat dist/linux/SHA256SUMS dist/macos/SHA256SUMS > dist/SHA256SUMS
-          (cd dist/macos && zip -r -y ../CodeScrawl-macos.zip CodeScrawl.app)
+          set -o pipefail
+          echo "Downloaded layout:"
+          find dist -maxdepth 4 | sort
+
+          require_one() {
+            local label found count
+            label="$1"
+            shift
+            found="$(find "$@" -print | sort)" || exit 1
+            count=0
+            if [ -n "$found" ]; then
+              count="$(printf '%s\n' "$found" | grep -c .)" || exit 1
+            fi
+            if [ "$count" -ne 1 ]; then
+              echo "error: expected exactly one ${label}, found ${count}" >&2
+              if [ -n "$found" ]; then
+                printf '%s\n' "$found" >&2
+              fi
+              exit 1
+            fi
+            printf '%s\n' "$found"
+          }
+
+          deb="$(require_one ".deb" dist/linux -type f -name '*.deb')" || exit 1
+          appimage="$(require_one ".AppImage" dist/linux -type f -name '*.AppImage')" || exit 1
+          dmg="$(require_one ".dmg" dist/macos -type f -name '*.dmg')" || exit 1
+          app="$(require_one "CodeScrawl.app" dist/macos -type d -name 'CodeScrawl.app')" || exit 1
+          echo "deb: ${deb}"
+          echo "AppImage: ${appimage}"
+          echo "dmg: ${dmg}"
+          echo "app: ${app}"
+
+          rm -rf dist/out
           mkdir -p dist/out
-          cp dist/linux/*.deb dist/linux/*.AppImage dist/macos/*.dmg dist/SHA256SUMS dist/CodeScrawl-macos.zip dist/out/
+          cp "$deb" "$appimage" "$dmg" dist/out/
+
+          macos_dir="${app}/Contents/MacOS"
+          if [ ! -d "$macos_dir" ]; then
+            echo "error: missing directory ${macos_dir}" >&2
+            exit 1
+          fi
+          if [ ! -e "${macos_dir}/codescrawl" ] && [ ! -L "${macos_dir}/codescrawl" ]; then
+            echo "error: missing ${macos_dir}/codescrawl" >&2
+            exit 1
+          fi
+          chmod +x "${macos_dir}/codescrawl"
+          find "$macos_dir" -type f -exec chmod +x {} +
+
+          out_dir="$(pwd)/dist/out"
+          parent="$(dirname "$app")"
+          (cd "$parent" && zip -r -y "${out_dir}/CodeScrawl-macos.zip" CodeScrawl.app)
+
+          zip_listing="$(mktemp)"
+          unzip -Z -l dist/out/CodeScrawl-macos.zip > "$zip_listing"
+          perm_line="$(grep -E 'CodeScrawl\.app/Contents/MacOS/codescrawl$' "$zip_listing" || true)"
+          rm -f "$zip_listing"
+          printf '%s\n' "$perm_line"
+          match_count=0
+          if [ -n "$perm_line" ]; then
+            match_count="$(printf '%s\n' "$perm_line" | grep -c .)" || exit 1
+          fi
+          if [ "$match_count" -ne 1 ]; then
+            echo "error: expected exactly one CodeScrawl.app/Contents/MacOS/codescrawl entry in CodeScrawl-macos.zip, found ${match_count}" >&2
+            exit 1
+          fi
+          perm="$(printf '%s\n' "$perm_line" | awk '{print $1}')"
+          owner_exec="$(printf '%s' "$perm" | cut -c4)"
+          if [ "$owner_exec" != "x" ]; then
+            echo "error: CodeScrawl.app/Contents/MacOS/codescrawl is not executable in CodeScrawl-macos.zip (mode ${perm})" >&2
+            exit 1
+          fi
+
+          (cd dist/out && sha256sum -- *.deb *.AppImage *.dmg *.zip > SHA256SUMS)
+          (cd dist/out && sha256sum -c SHA256SUMS)
+          if grep '/' dist/out/SHA256SUMS >/dev/null; then
+            echo "error: SHA256SUMS must list file names only, with no folder prefixes" >&2
+            cat dist/out/SHA256SUMS >&2
+            exit 1
+          fi
+
           printf '%s\n' \
             'macOS is unsigned and not notarized. If Gatekeeper blocks the app, open System Settings → Privacy & Security and choose Open Anyway, or run:' \
             '' \
