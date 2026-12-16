@@ -64,12 +64,14 @@ _ = NSRunningApplication(processIdentifier: $PID)?.activate(options: [.activateA
 for preset in $PRESETS; do
   capture "$preset" lcd-green
 done
-capture plasma synthwave
 
+# Plasma on the synthwave theme washes out the corner label, so that shot is not kept.
+
+# Two columns by three rows. A single row scaled to 1680px wide is too short to read.
 ffmpeg -y \
   -i "$OUT/spectrum-lcd-green.png" -i "$OUT/scope-lcd-green.png" -i "$OUT/particles-lcd-green.png" \
   -i "$OUT/plasma-lcd-green.png" -i "$OUT/geometry-lcd-green.png" -i "$OUT/tunnel-lcd-green.png" \
-  -filter_complex "xstack=inputs=6:layout=0_0|w0_0|w0+w1_0|w0+w1+w2_0|w0+w1+w2+w3_0|w0+w1+w2+w3+w4_0,scale=1680:-1" \
+  -filter_complex "xstack=inputs=6:layout=0_0|w0_0|0_h0|w0_h0|0_h0+h2|w0_h0+h2,scale=1680:-1" \
   -frames:v 1 "$OUT/contact-sheet.png"
 
 # One short replay of the default preset for the README animation.
