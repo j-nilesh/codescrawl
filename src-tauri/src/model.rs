@@ -1,5 +1,8 @@
 use serde::Serialize;
 
+/// Newest events kept on one `state` payload. Older events are dropped first.
+pub const EVENT_FEED_CAP: usize = 64;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Thinking,
@@ -61,6 +64,8 @@ pub struct ReplayItem {
     pub seq: u64,
     pub session_index: usize,
     pub kind: Kind,
+    /// Allowlisted tool name only. No path and no arguments.
+    pub tool: Option<String>,
     pub status: String,
     pub action: String,
     pub tokens: Option<u64>,
@@ -79,6 +84,35 @@ pub struct Prepared {
 pub const STALE_AFTER_MS: i64 = 30_000;
 pub const TAIL_BYTES: u64 = 256 * 1024;
 pub const HEAD_CAP: usize = 64 * 1024;
+
+/// One normalized event for the UI. `kind` is the allowlisted enum and `tool`
+/// is passed through `redact::tool_name`. Commands, prompts, arguments, paths,
+/// file names, and output never get a field here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FeedEvent {
+    pub session: String,
+    pub kind: String,
+    pub tool: Option<String>,
+    pub seq: u64,
+}
+
+pub fn feed_event(session: &str, kind: Kind, tool: Option<&str>, seq: u64) -> FeedEvent {
+    FeedEvent {
+        session: session.to_string(),
+        kind: kind.as_str().to_string(),
+        tool: tool.map(crate::redact::tool_name),
+        seq,
+    }
+}
+
+/// Keeps at most [`EVENT_FEED_CAP`] events, dropping the oldest first.
+pub fn push_feed(buf: &mut Vec<FeedEvent>, event: FeedEvent) {
+    if buf.len() >= EVENT_FEED_CAP {
+        let extra = buf.len() + 1 - EVENT_FEED_CAP;
+        buf.drain(0..extra);
+    }
+    buf.push(event);
+}
 
 pub fn empty_view(id: &str, source: &str, label: &str) -> SessionView {
     SessionView {
