@@ -51,8 +51,6 @@ jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 30
-    env:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -61,9 +59,16 @@ jobs:
           workspaces: src-tauri
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
-      - name: Import Apple certificate
-        if: env.APPLE_CERTIFICATE != ''
+      # true/false only. The certificate value is never written to the log or to GITHUB_OUTPUT.
+      - name: Detect Apple certificate
+        id: apple-cert
         env:
+          HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: printf 'has_apple_cert=%s\n' "$HAS_APPLE_CERT" >> "$GITHUB_OUTPUT"
+      - name: Import Apple certificate
+        if: steps.apple-cert.outputs.has_apple_cert == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           CERT_PATH="$RUNNER_TEMP/certificate.p12"
@@ -76,16 +81,20 @@ jobs:
           security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
-      - name: Build app and dmg
+      # An empty APPLE_SIGNING_IDENTITY still overrides tauri.conf.json and codesign
+      # then looks up "" in the keychain. "-" is Tauri's ad-hoc identity. Do not pass
+      # Developer ID or notarization secrets on this path.
+      - name: Build ad-hoc signed app and dmg
+        if: steps.apple-cert.outputs.has_apple_cert != 'true'
         env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: cargo tauri build --bundles app,dmg
+      - name: Build Developer ID signed app and dmg
+        if: steps.apple-cert.outputs.has_apple_cert == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: |
-          if [ -z "$APPLE_CERTIFICATE" ]; then
-            echo "No Apple signing secret. Building an unsigned artifact."
-            cargo tauri build --bundles app,dmg
-          else
-            cargo tauri build --bundles app,dmg --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}"
-          fi
+        run: cargo tauri build --bundles app,dmg --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}"
       - name: SHA256SUMS
         working-directory: src-tauri/target/release/bundle
         run: |
