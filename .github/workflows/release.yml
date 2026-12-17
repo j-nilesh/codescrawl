@@ -50,7 +50,7 @@ jobs:
 
   macos:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,16 +71,22 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
           CERT_PATH="$RUNNER_TEMP/certificate.p12"
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24 | tr -d '\n')"
           echo "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+          chmod 600 "$CERT_PATH"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
+          printf '%s' "$KEYCHAIN_PASSWORD" > "$RUNNER_TEMP/keychain.password"
+          chmod 600 "$RUNNER_TEMP/keychain.password"
+          rm -f "$CERT_PATH"
       # An empty APPLE_SIGNING_IDENTITY still overrides tauri.conf.json and codesign
       # then looks up "" in the keychain. "-" is Tauri's ad-hoc identity. Do not pass
       # Developer ID or notarization secrets on this path.
@@ -88,13 +94,54 @@ jobs:
         if: steps.apple-cert.outputs.has_apple_cert != 'true'
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: cargo tauri build --bundles app,dmg
+        run: |
+          cargo tauri build --bundles app,dmg
+          printf '%s\n' ad-hoc > src-tauri/target/release/bundle/macos-distribution.txt
       - name: Build Developer ID signed app and dmg
         if: steps.apple-cert.outputs.has_apple_cert == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: cargo tauri build --bundles app,dmg --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}"
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset APPLE_ID APPLE_PASSWORD || true
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$(cat "$RUNNER_TEMP/keychain.password")" "$KEYCHAIN_PATH"
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s' "$APPLE_API_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          export APPLE_API_KEY_PATH="$KEY_PATH"
+          cargo tauri build --bundles app,dmg --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}"
+          dmg=(src-tauri/target/release/bundle/dmg/CodeScrawl_*_aarch64.dmg)
+          if [ "${#dmg[@]}" -ne 1 ] || [ ! -f "${dmg[0]}" ]; then
+            echo "error: expected exactly one aarch64 dmg" >&2
+            exit 1
+          fi
+          # Tauri signs the dmg and notarizes the app. Notarize and staple the dmg too.
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" --keychain "$KEYCHAIN_PATH" "${dmg[0]}"
+          xcrun notarytool submit "${dmg[0]}" --wait --key "$KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple "${dmg[0]}"
+          rm -f "$KEY_PATH"
+          printf '%s\n' notarized > src-tauri/target/release/bundle/macos-distribution.txt
+      - name: Verify Developer ID signature and notarization
+        if: steps.apple-cert.outputs.has_apple_cert == 'true'
+        run: |
+          set -euo pipefail
+          app="src-tauri/target/release/bundle/macos/CodeScrawl.app"
+          dmg=(src-tauri/target/release/bundle/dmg/CodeScrawl_*_aarch64.dmg)
+          if [ "${#dmg[@]}" -ne 1 ] || [ ! -f "${dmg[0]}" ]; then
+            echo "error: expected exactly one aarch64 dmg" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl -a -vvv -t install "${dmg[0]}"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "${dmg[0]}"
       - name: SHA256SUMS
         working-directory: src-tauri/target/release/bundle
         run: |
@@ -106,7 +153,17 @@ jobs:
             src-tauri/target/release/bundle/macos/CodeScrawl.app
             src-tauri/target/release/bundle/dmg/CodeScrawl_*_aarch64.dmg
             src-tauri/target/release/bundle/SHA256SUMS
+            src-tauri/target/release/bundle/macos-distribution.txt
           if-no-files-found: error
+      - name: Delete temporary keychain
+        if: always()
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          if [ -e "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH"
+          fi
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/keychain.password" "$RUNNER_TEMP"/AuthKey_*.p8
 
   publish:
     needs: [linux, macos]
@@ -206,11 +263,26 @@ jobs:
             exit 1
           fi
 
-          printf '%s\n' \
-            'macOS is unsigned and not notarized. If Gatekeeper blocks the app, open System Settings → Privacy & Security and choose Open Anyway, or run:' \
-            '' \
-            'xattr -dr com.apple.quarantine /Applications/CodeScrawl.app' \
-            > dist/notes.md
+          marker="$(require_one "macos-distribution.txt" dist/macos -type f -name 'macos-distribution.txt')" || exit 1
+          kind="$(tr -d '[:space:]' < "$marker")"
+          case "$kind" in
+            notarized)
+              printf '%s\n' \
+                'The macOS disk image is Developer ID signed and notarized. Open it and drag CodeScrawl to Applications.' \
+                > dist/notes.md
+              ;;
+            ad-hoc)
+              printf '%s\n' \
+                'macOS is unsigned and not notarized. If Gatekeeper blocks the app, open System Settings → Privacy & Security and choose Open Anyway, or run:' \
+                '' \
+                'xattr -dr com.apple.quarantine /Applications/CodeScrawl.app' \
+                > dist/notes.md
+              ;;
+            *)
+              echo "error: macOS distribution marker must be notarized or ad-hoc" >&2
+              exit 1
+              ;;
+          esac
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
