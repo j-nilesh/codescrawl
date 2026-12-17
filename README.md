@@ -50,7 +50,7 @@ cargo tauri build
 
 The bundle is `src-tauri/target/release/bundle/macos/CodeScrawl.app`. A disk image, when the bundle step is asked for one, is `src-tauri/target/release/bundle/dmg/CodeScrawl_1.1.0_aarch64.dmg`. The binary is `src-tauri/target/release/codescrawl`.
 
-This build is ad-hoc signed (`signingIdentity` is `"-"`). It is not notarized. Gatekeeper steps are in Download, above.
+This build is ad-hoc signed (`signingIdentity` is `"-"`) and not notarized. If macOS blocks the first launch, right-click the app and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**. The quarantine command is in Download, above.
 
 ### Linux
 
