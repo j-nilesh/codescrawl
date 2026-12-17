@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeScrawl: fully local coding-agent activity visualizer</title>
+  <meta name="description" content="CodeScrawl is a free, open-source desktop window that shows your local coding-agent sessions, their status and token counts, next to a live visualizer. No network calls, no telemetry, no accounts.">
+  <meta property="og:title" content="CodeScrawl">
+  <meta property="og:description" content="Fully local coding-agent activity visualizer.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://codescrawl.com/">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#top">
+      <img src="assets/icon-240.png" alt="" width="36" height="36">
+      <span>CodeScrawl</span>
+    </a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#agents">Agents</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/j-nilesh/codescrawl">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="hero-icon" src="assets/icon-240.png" alt="CodeScrawl icon" width="112" height="112">
+      <h1>CodeScrawl</h1>
+      <p class="pitch">See what your local coding agents are doing, at a glance.</p>
+      <p class="sub">A free, open-source desktop window for macOS and Linux. It lists your coding-agent sessions with their status and token counts, next to a live visualizer.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/j-nilesh/codescrawl/releases/latest">Download</a>
+        <a class="btn" href="https://github.com/j-nilesh/codescrawl">View on GitHub</a>
+      </div>
+      <p class="platforms">macOS (Apple Silicon) and Linux. Free and open source under the MIT License.</p>
+      <figure class="shot hero-shot">
+        <img src="assets/replay.gif" alt="CodeScrawl replaying sample sessions, with the session list on the left and the spectrum visualizer on the right" width="406" height="241">
+      </figure>
+    </section>
+
+    <section id="features" class="section">
+      <h2>Sessions on the left. A visualizer on the right.</h2>
+      <p class="lead">Each session shows its project, the agent, its status and token counts. A generative visualizer sits on the right.</p>
+      <figure class="shot">
+        <img src="assets/spectrum-lcd-green.png" alt="CodeScrawl main window showing five sample sessions and the spectrum visualizer" width="1120" height="700" loading="lazy">
+        <figcaption>The main window, replaying sample sessions.</figcaption>
+      </figure>
+      <div class="split">
+        <figure class="shot">
+          <img src="assets/compact-spectrum-lcd-green.png" alt="CodeScrawl compact window, with the same layout and more room for the visualizer" width="820" height="500" loading="lazy">
+          <figcaption>The compact window keeps the layout and gives the visualizer more room. Press <kbd>C</kbd> to&nbsp;switch.</figcaption>
+        </figure>
+        <ul class="facts">
+          <li><strong>Status</strong> for each session: thinking, tool call, editing or idle.</li>
+          <li><strong>Token counts</strong> and output token rate, when the log contains them.</li>
+          <li><strong>Six visualizer presets</strong> and four color themes.</li>
+          <li><strong>Hide details</strong> replaces project names and file names, for screenshots and screen sharing.</li>
+          <li><strong>Demo mode</strong> plays built-in sample sessions when there is no recent activity.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="privacy" class="section">
+      <h2>Fully local</h2>
+      <div class="cards">
+        <div class="card"><h3>No network calls</h3><p>The app does not phone home and does not update itself.</p></div>
+        <div class="card"><h3>No telemetry</h3><p>Nothing about your sessions is collected or sent anywhere.</p></div>
+        <div class="card"><h3>No accounts</h3><p>There is nothing to sign up for and no cloud service.</p></div>
+        <div class="card"><h3>Reads local logs</h3><p>It reads the session log files your agents already write on this computer.</p></div>
+      </div>
+      <p class="note">Log contents, project names, file names and token counts never leave the machine. This website is the same: no tracking, no analytics, no third-party fonts or scripts.</p>
+    </section>
+
+    <section id="agents" class="section">
+      <h2>Supported agents</h2>
+      <table>
+        <thead><tr><th>Agent</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>Claude Code</td><td><span class="tag ok">Tested with 2.1.346</span></td></tr>
+          <tr><td>Codex CLI</td><td><span class="tag ok">Tested with 0.177.1</span></td></tr>
+          <tr><td>Grok Build</td><td><span class="tag ok">Tested with 1.0.112</span></td></tr>
+          <tr><td>Gemini CLI</td><td><span class="tag">Supported, not yet tested against real logs</span></td></tr>
+          <tr><td>GitHub Copilot CLI</td><td><span class="tag">Supported, not yet tested against real logs</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="install" class="section">
+      <h2>Install</h2>
+      <div class="cards two">
+        <div class="card">
+          <h3>macOS (Apple Silicon)</h3>
+          <p>Download the <code>.dmg</code> from the <a href="https://github.com/j-nilesh/codescrawl/releases/latest">Releases page</a> and drag CodeScrawl to Applications.</p>
+          <p>The build is ad-hoc signed and not notarized, so macOS may block it the first time. Open <strong>System Settings → Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>, or run:</p>
+          <pre><code>xattr -dr com.apple.quarantine /<wbr>Applications/<wbr>CodeScrawl.app</code></pre>
+        </div>
+        <div class="card">
+          <h3>Linux</h3>
+          <p>Download the <code>.deb</code> (Debian/Ubuntu) or the AppImage from the <a href="https://github.com/j-nilesh/codescrawl/releases/latest">Releases page</a>.</p>
+          <pre><code>sudo apt install ./<wbr>CodeScrawl_&lt;version&gt;_amd64.deb
+chmod +x CodeScrawl_&lt;version&gt;_amd64.AppImage
+./<wbr>CodeScrawl_&lt;version&gt;_amd64.AppImage</code></pre>
+        </div>
+      </div>
+      <p class="note">Prefer to build it yourself? See the <a href="https://github.com/j-nilesh/codescrawl#install-from-source">source build instructions</a> in the README. Windows is not supported yet.</p>
+    </section>
+  </main>
+
+  <footer>
+    <img src="assets/icon-240.png" alt="" width="28" height="28">
+    <span><a href="https://github.com/j-nilesh/codescrawl">GitHub</a></span>
+    <span><a href="https://github.com/j-nilesh/codescrawl/blob/main/LICENSE">MIT License</a></span>
+  </footer>
+</body>
+</html>
