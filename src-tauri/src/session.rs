@@ -1,7 +1,7 @@
 use crate::adapters::{adapters, Env};
 use crate::follow::{parse_json_line, Opened};
 use crate::ledger::Ledger;
-use crate::model::{Kind, Prepared, ReplayItem, SessionView, STALE_AFTER_MS};
+use crate::model::{feed_event, Kind, Prepared, ReplayItem, SessionView, STALE_AFTER_MS};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +44,7 @@ pub fn load_home(home: &Path, env: &Env) -> Result<Prepared, String> {
                     seq,
                     session_index: index,
                     kind: event.kind,
+                    tool: event.tool.as_deref().map(crate::redact::tool_name),
                     status: if event.kind == Kind::Tokens {
                         snap.status.clone()
                     } else {
@@ -306,6 +307,17 @@ pub fn public_dump(prepared: &Prepared) -> String {
             item.tokens,
             item.output
         ));
+        if let Some(view) = prepared
+            .initial
+            .get(item.session_index)
+            .or_else(|| prepared.finals.get(item.session_index))
+        {
+            let event = feed_event(&view.id, item.kind, item.tool.as_deref(), item.seq);
+            if let Ok(text) = serde_json::to_string(&event) {
+                out.push_str(&text);
+                out.push('\n');
+            }
+        }
     }
     out
 }

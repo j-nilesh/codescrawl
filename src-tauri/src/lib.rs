@@ -12,7 +12,7 @@ mod tests;
 
 use adapters::Env;
 use follow::Opened;
-use model::{Kind, SessionView, STALE_AFTER_MS};
+use model::{feed_event, push_feed, FeedEvent, Kind, SessionView, EVENT_FEED_CAP, STALE_AFTER_MS};
 use serde::{Deserialize, Serialize};
 use session::{discover, inter_event_gap_ms, live_view, load_home, now_ms};
 use std::collections::HashSet;
@@ -47,6 +47,7 @@ struct Boot {
     theme: Option<String>,
     selftest: bool,
     sessions: Vec<SessionView>,
+    events: Vec<FeedEvent>,
     error: Option<String>,
 }
 
@@ -76,6 +77,15 @@ pub(crate) fn catch_live_step(step: impl FnOnce()) -> Result<(), &'static str> {
 }
 
 fn boot(shared: &Shared) -> Boot {
+    state_payload(shared, Vec::new())
+}
+
+fn state_payload(shared: &Shared, mut events: Vec<FeedEvent>) -> Boot {
+    if events.len() > EVENT_FEED_CAP {
+        events.sort_by_key(|event| event.seq);
+        let extra = events.len() - EVENT_FEED_CAP;
+        events.drain(0..extra);
+    }
     Boot {
         mode: lock_mutex(&shared.mode).clone(),
         detail: lock_mutex(&shared.detail).clone(),
@@ -84,12 +94,13 @@ fn boot(shared: &Shared) -> Boot {
         theme: shared.theme.clone(),
         selftest: shared.selftest,
         sessions: lock_mutex(&shared.sessions).clone(),
+        events,
         error: None,
     }
 }
 
-fn emit_state(app: &AppHandle, shared: &Shared) {
-    let _ = app.emit("state", boot(shared));
+fn emit_state(app: &AppHandle, shared: &Shared, events: Vec<FeedEvent>) {
+    let _ = app.emit("state", state_payload(shared, events));
 }
 
 #[tauri::command]
@@ -251,6 +262,22 @@ struct SelftestTiming {
     id: String,
     avg: f64,
     p95: f64,
+    #[serde(default)]
+    active_ms: f64,
+    #[serde(default)]
+    idle_ms: f64,
+    #[serde(default)]
+    idle_burst: f64,
+    #[serde(default)]
+    idle_pair: f64,
+    #[serde(default)]
+    think_tool: f64,
+    #[serde(default)]
+    tool_edit: f64,
+    #[serde(default)]
+    think_edit: f64,
+    #[serde(default)]
+    beat3: f64,
 }
 
 #[derive(Deserialize)]
@@ -287,20 +314,44 @@ pub(crate) fn validate_selftest(enabled: bool, report: &SelftestReport) -> Resul
             || timing.avg < 0.0
             || !timing.p95.is_finite()
             || timing.p95 < 0.0
+            || !finite_ms(timing.active_ms)
+            || !finite_ms(timing.idle_ms)
+            || !finite_ratio(timing.idle_burst)
+            || !finite_ratio(timing.idle_pair)
+            || !finite_ratio(timing.think_tool)
+            || !finite_ratio(timing.tool_edit)
+            || !finite_ratio(timing.think_edit)
+            || !finite_ratio(timing.beat3)
         {
             return Err("selftest timing is invalid".into());
         }
         line.push_str(&format!(
-            " {id}_avg={avg:.2} {id}_p95={p95:.2}",
+            " {id}_avg={avg:.2} {id}_p95={p95:.2} {id}_active={active:.2} {id}_idle={idle:.2} {id}_burst={burst:.3} {id}_idlepair={pair:.3} {id}_thinktool={think:.3} {id}_tooledit={tool_edit:.3} {id}_thinkedit={think_edit:.3} {id}_beat3={beat3:.3}",
             id = timing.id,
             avg = timing.avg,
-            p95 = timing.p95
+            p95 = timing.p95,
+            active = timing.active_ms,
+            idle = timing.idle_ms,
+            burst = timing.idle_burst,
+            pair = timing.idle_pair,
+            think = timing.think_tool,
+            tool_edit = timing.tool_edit,
+            think_edit = timing.think_edit,
+            beat3 = timing.beat3
         ));
     }
-    if line.len() > 4_000 {
+    if line.len() > 24_000 {
         return Err("selftest report is too large".into());
     }
     Ok(line)
+}
+
+fn finite_ms(value: f64) -> bool {
+    value.is_finite() && value >= 0.0
+}
+
+fn finite_ratio(value: f64) -> bool {
+    value.is_finite() && (0.0..=1.0).contains(&value)
 }
 
 #[tauri::command]
@@ -328,6 +379,7 @@ async fn play(app: AppHandle, shared: Arc<Shared>, prepared: model::Prepared, ge
         }
         prev_ts = Some(item.ts_ms);
         let started = Instant::now();
+        let mut events = Vec::new();
         if let Some(session) = sessions.get_mut(item.session_index) {
             if item.kind != Kind::Tokens {
                 session.status = item.status.clone();
@@ -337,6 +389,12 @@ async fn play(app: AppHandle, shared: Arc<Shared>, prepared: model::Prepared, ge
             session.tokens = item.tokens;
             session.output = item.output;
             session.since_open = item.since_open;
+            events.push(feed_event(
+                &session.id,
+                item.kind,
+                item.tool.as_deref(),
+                item.seq,
+            ));
             log_line(&format!(
                 "PULSE kind={} status={}",
                 item.kind.as_str(),
@@ -351,18 +409,23 @@ async fn play(app: AppHandle, shared: Arc<Shared>, prepared: model::Prepared, ge
             }
         }
         *lock_mutex(&shared.sessions) = sessions.clone();
-        emit_state(&app, &shared);
+        emit_state(&app, &shared, events);
     }
     log_line("REPLAY_DONE");
 }
 
 const FOLLOW_CAP: usize = 12;
 
+static FEED_SEQ: AtomicU64 = AtomicU64::new(1);
+
 struct Follower {
     path: PathBuf,
     tracker: Box<dyn adapters::Tracker>,
     opened: Opened,
     errors: u32,
+    /// Events since the last snapshot. The tail read at open is cleared so
+    /// history does not replay as live onsets.
+    pending: Vec<FeedEvent>,
 }
 
 #[cfg(test)]
@@ -381,8 +444,10 @@ impl Follower {
             tracker,
             opened,
             errors: 0,
+            pending: Vec::new(),
         };
         follower.consume(&lines);
+        follower.pending.clear();
         #[cfg(test)]
         OPEN_COUNT.with(|count| count.set(count.get() + 1));
         Some(follower)
@@ -391,9 +456,24 @@ impl Follower {
     fn consume(&mut self, lines: &[String]) {
         for line in lines {
             if let Some(value) = follow::parse_json_line(line) {
-                self.tracker.ingest(&value);
+                let produced = self.tracker.ingest(&value);
+                if produced.is_empty() {
+                    continue;
+                }
+                let session = self.tracker.view().id;
+                for event in produced {
+                    let seq = FEED_SEQ.fetch_add(1, Ordering::Relaxed);
+                    push_feed(
+                        &mut self.pending,
+                        feed_event(&session, event.kind, event.tool.as_deref(), seq),
+                    );
+                }
             }
         }
+    }
+
+    fn take_feed(&mut self) -> Vec<FeedEvent> {
+        std::mem::take(&mut self.pending)
     }
 
     fn poll(&mut self) -> bool {
@@ -457,7 +537,7 @@ async fn run_live(app: AppHandle, shared: Arc<Shared>, generation: u64) {
                     log_line("live iteration panicked");
                     *lock_mutex(&shared.detail) =
                         "Live updates hit an error and are retrying".into();
-                    emit_state(&app, &shared);
+                    emit_state(&app, &shared, Vec::new());
                     tokio::time::sleep(Duration::from_millis(1000)).await;
                     tick = tick.wrapping_add(1);
                     continue;
@@ -466,7 +546,7 @@ async fn run_live(app: AppHandle, shared: Arc<Shared>, generation: u64) {
                     log_line("live iteration panicked");
                     *lock_mutex(&shared.detail) =
                         "Live updates hit an error and are retrying".into();
-                    emit_state(&app, &shared);
+                    emit_state(&app, &shared, Vec::new());
                     tokio::time::sleep(Duration::from_millis(1000)).await;
                     tick = tick.wrapping_add(1);
                     continue;
@@ -501,13 +581,17 @@ async fn run_live(app: AppHandle, shared: Arc<Shared>, generation: u64) {
                 } else {
                     format!("Watching {count} recent session file(s) on this computer.")
                 };
-                emit_state(&app_step, &shared_step);
+                let mut events = Vec::new();
+                for follower in &mut *followers {
+                    events.extend(follower.take_feed());
+                }
+                emit_state(&app_step, &shared_step, events);
             }
         }));
         if stepped.is_err() {
             log_line("live iteration panicked");
             *lock_mutex(&shared.detail) = "Live updates hit an error and are retrying".into();
-            emit_state(&app, &shared);
+            emit_state(&app, &shared, Vec::new());
             tokio::time::sleep(Duration::from_millis(1000)).await;
         }
         tick = tick.wrapping_add(1);
