@@ -16,7 +16,7 @@ CodeScrawl is a fully local desktop window for coding-agent sessions on this com
 
 | Platform | Status |
 | --- | --- |
-| macOS | Supported. The app is ad-hoc signed and not notarized. |
+| macOS | Supported. The release is Developer ID signed and notarized. |
 | Linux | Supported. Debian/Ubuntu `.deb` and an AppImage. |
 | Windows | Not supported yet. |
 
@@ -24,11 +24,7 @@ CodeScrawl is a fully local desktop window for coding-agent sessions on this com
 
 Download the latest build from the [Releases page](https://github.com/j-nilesh/codescrawl/releases).
 
-The macOS build is for Apple Silicon. It is ad-hoc signed and not notarized. An app downloaded in a browser can be blocked by Gatekeeper. Open **System Settings → Privacy & Security** and choose **Open Anyway**, or clear the quarantine flag:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/CodeScrawl.app
-```
+The macOS build is for Apple Silicon. The release disk image is Developer ID signed and notarized. Open it and drag CodeScrawl to Applications.
 
 There is no auto-updater. To upgrade later, download a newer build and replace the app. Your session logs stay where the agents wrote them. Or build from source, below.
 
@@ -50,7 +46,7 @@ cargo tauri build
 
 The bundle is `src-tauri/target/release/bundle/macos/CodeScrawl.app`. A disk image, when the bundle step is asked for one, is `src-tauri/target/release/bundle/dmg/CodeScrawl_1.1.0_aarch64.dmg`. The binary is `src-tauri/target/release/codescrawl`.
 
-This build is ad-hoc signed (`signingIdentity` is `"-"`) and not notarized. If macOS blocks the first launch, right-click the app and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**. The quarantine command is in Download, above.
+The macOS release on GitHub is Developer ID signed and notarized. `signingIdentity` in `src-tauri/tauri.conf.json` stays `"-"` so a plain local `cargo tauri build` is ad-hoc signed until you supply your own Developer ID.
 
 ### Linux
 
@@ -142,7 +138,6 @@ Files under Claude `subagents/` and `tool-results/`, Gemini `chats/<id>/` subage
 - The window says no agent folders were found. The agents above have not written logs under the default paths, or the override variables point somewhere else.
 - It found folders but no activity in the last 24 hours. Live mode ignores older files. Use **Watch demo** or `--replay` to see the sample sessions.
 - It says a log folder could not be read. The directory exists but this user cannot list it.
-- The visualizer is blank after a download on macOS. Use **Open Anyway** in Privacy & Security, as above. This build is not notarized.
 - Hide details is on and every row says "Session N". Press `H` to show project names and file names again.
 
 ## Not yet supported
