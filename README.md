@@ -22,11 +22,13 @@ CodeScrawl is a fully local desktop window for coding-agent sessions on this com
 
 ## Download
 
-Download the latest build from the [Releases page](https://github.com/j-nilesh/codescrawl/releases).
+[Download the macOS disk image](https://github.com/j-nilesh/codescrawl/releases/download/v1.1.0/CodeScrawl_1.1.0_aarch64.dmg) (Apple Silicon, v1.1.0).
 
 The macOS build is for Apple Silicon. The release disk image is Developer ID signed and notarized. Open it and drag CodeScrawl to Applications.
 
-There is no auto-updater. To upgrade later, download a newer build and replace the app. Your session logs stay where the agents wrote them. Or build from source, below.
+Linux `.deb` and AppImage builds for this release are on the [v1.1.0 release](https://github.com/j-nilesh/codescrawl/releases/tag/v1.1.0).
+
+There is no auto-updater. To upgrade later, download a newer build from the [Releases page](https://github.com/j-nilesh/codescrawl/releases) and replace the app. Your session logs stay where the agents wrote them. Or build from source, below.
 
 ## Install from source
 
