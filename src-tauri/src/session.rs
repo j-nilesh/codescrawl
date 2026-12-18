@@ -1,7 +1,7 @@
 use crate::adapters::{adapters, Env};
 use crate::follow::{parse_json_line, Opened};
 use crate::ledger::Ledger;
-use crate::model::{Kind, Prepared, ReplayItem, SessionView, STALE_AFTER_MS};
+use crate::model::{Kind, Prepared, ReplayItem, SessionView, STALE_AFTER_MS, WAITING_AFTER_MS};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,7 +44,8 @@ pub fn load_home(home: &Path, env: &Env) -> Result<Prepared, String> {
                     seq,
                     session_index: index,
                     kind: event.kind,
-                    status: if event.kind == Kind::Tokens {
+                    tool: event.tool.as_deref().map(crate::redact::tool_name),
+                    status: if event.kind.keeps_status() {
                         snap.status.clone()
                     } else {
                         event.kind.status().to_string()
@@ -270,8 +271,23 @@ fn mtime_of(meta: &fs::Metadata) -> u128 {
         .unwrap_or(0)
 }
 
-pub fn live_view(mut view: SessionView, last_ts_ms: i64, now_ms: i64) -> SessionView {
-    let stale = last_ts_ms == 0 || now_ms.saturating_sub(last_ts_ms) > STALE_AFTER_MS;
+pub fn live_view(view: SessionView, last_ts_ms: i64, now_ms: i64) -> SessionView {
+    live_view_waiting(view, last_ts_ms, now_ms, false)
+}
+
+/// `waiting` keeps a tool call or edit active until end-of-turn or the longer window.
+pub fn live_view_waiting(
+    mut view: SessionView,
+    last_ts_ms: i64,
+    now_ms: i64,
+    waiting: bool,
+) -> SessionView {
+    let window = if waiting {
+        WAITING_AFTER_MS
+    } else {
+        STALE_AFTER_MS
+    };
+    let stale = last_ts_ms == 0 || now_ms.saturating_sub(last_ts_ms) > window;
     if stale {
         view.status = "idle".into();
         view.active = false;

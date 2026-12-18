@@ -1,4 +1,4 @@
-import { hexRgb } from "../engine/signals.js";
+import { accentLevel, hexRgb } from "../engine/signals.js";
 
 function program(gl, vs, fs) {
   const compile = (type, source) => {
@@ -16,31 +16,38 @@ function program(gl, vs, fs) {
 
 const VS = `#version 300 es
 uniform float u_time;
-uniform float u_energy;
+uniform float u_activity;
 uniform float u_burst;
+uniform float u_lanes;
 uniform vec2 u_res;
 in float a_id;
+out float v_lane;
 void main() {
   float id = a_id;
   float ang = id * 2.399963;
   float rad = mod(id * 13.7, 1.0);
-  float breathe = 0.25 + u_energy * 0.85 + u_burst * 0.35;
-  vec2 p = vec2(cos(ang + u_time * 0.25), sin(ang * 0.9 + u_time * 0.18)) * rad * breathe;
-  p += vec2(sin(u_time * 0.7 + id), cos(u_time * 0.5 + id * 0.2)) * 0.04 * u_energy;
+  float breathe = 0.62 + u_activity * 0.28;
+  float burst = u_burst * 0.22 * sin(u_burst * 3.14159);
+  vec2 p = vec2(cos(ang + u_time * 0.22), sin(ang * 0.9 + u_time * 0.16)) * rad * (breathe + burst);
+  p += vec2(sin(u_time * 0.7 + id), cos(u_time * 0.5 + id * 0.2)) * (0.03 + u_activity * 0.04);
+  v_lane = mod(id, max(u_lanes, 1.0));
   gl_Position = vec4(p, 0.0, 1.0);
-  gl_PointSize = (2.6 + u_energy * 7.0 + u_burst * 5.0) * (u_res.y / 700.0);
+  gl_PointSize = (5.4 + u_activity * 7.0 + u_burst * 3.0) * (u_res.y / 700.0);
 }`;
 
 const FS = `#version 300 es
 precision mediump float;
 uniform vec3 u_color;
+uniform vec3 u_alt;
+in float v_lane;
 out vec4 outColor;
 void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float d = dot(c, c);
   if (d > 1.0) discard;
-  float a = smoothstep(1.0, 0.2, d);
-  outColor = vec4(u_color, a);
+  float a = smoothstep(1.0, 0.15, d);
+  vec3 col = mix(u_color, u_alt, step(0.5, mod(v_lane, 2.0)));
+  outColor = vec4(col, a);
 }`;
 
 export default {
@@ -49,8 +56,7 @@ export default {
   kind: "webgl",
   supported() {
     try {
-      const canvas = document.createElement("canvas");
-      return Boolean(canvas.getContext("webgl2"));
+      return Boolean(document.createElement("canvas").getContext("webgl2"));
     } catch {
       return false;
     }
@@ -58,7 +64,7 @@ export default {
   init({ canvas, theme }) {
     this.canvas = canvas;
     this.theme = theme;
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.gl = gl;
     if (!gl) return;
     this.prog = program(gl, VS, FS);
@@ -82,17 +88,21 @@ export default {
   render() {
     const { gl, signals, theme } = this;
     if (!gl || !signals) return;
-    const burst = signals.pulses.reduce((sum, item) => sum + item.strength * Math.exp(-item.age * 2.4), 0);
+    const burst = Math.max(accentLevel(signals.onsets, "tool"), accentLevel(signals.onsets, "edit"));
+    const lanes = Math.max(1, Math.min(4, (signals.sessions || []).filter((session) => session.active).length || 1));
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.prog);
     gl.uniform1f(gl.getUniformLocation(this.prog, "u_time"), signals.time);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_energy"), signals.energy);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_burst"), Math.min(burst, 2));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_activity"), signals.activity ?? signals.energy);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_burst"), Math.min(burst, 1.5));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_lanes"), lanes);
     gl.uniform2f(gl.getUniformLocation(this.prog, "u_res"), this.canvas.width, this.canvas.height);
     const rgb = hexRgb(theme.palette[2]);
+    const alt = hexRgb(theme.palette[3]);
     gl.uniform3f(gl.getUniformLocation(this.prog, "u_color"), rgb[0], rgb[1], rgb[2]);
+    gl.uniform3f(gl.getUniformLocation(this.prog, "u_alt"), alt[0], alt[1], alt[2]);
     gl.drawArraysInstanced(gl.POINTS, 0, 1, this.count);
   },
   resize() {},

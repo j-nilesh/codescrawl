@@ -1,4 +1,4 @@
-import { hexRgb } from "../engine/signals.js";
+import { accentLevel, hexRgb } from "../engine/signals.js";
 
 function program(gl, vs, fs) {
   const compile = (type, source) => {
@@ -23,8 +23,10 @@ void main() {
 const FS = `#version 300 es
 precision mediump float;
 uniform float u_time;
-uniform float u_energy;
-uniform float u_burst;
+uniform float u_activity;
+uniform float u_tool;
+uniform float u_edit;
+uniform float u_think;
 uniform vec3 u_a;
 uniform vec3 u_b;
 uniform vec2 u_res;
@@ -34,12 +36,15 @@ void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
   vec2 p = uv * 2.0 - 1.0;
   p.x *= u_res.x / u_res.y;
-  float v = sin(p.x * 6.0 + u_time) + sin(p.y * 5.0 - u_time * 0.8);
-  v += sin((p.x + p.y) * 4.0 + u_time * 1.4 + u_burst);
-  v += sin(length(p) * 10.0 - u_time * 2.0) * (0.4 + u_energy);
-  float t = 0.5 + 0.5 * sin(v + u_energy * 2.0);
+  float flow = u_time * (0.7 + u_activity * 0.8);
+  float v = sin(p.x * 6.0 + flow) + sin(p.y * 5.0 - flow * 0.8);
+  v += sin((p.x + p.y) * 4.0 + flow * 1.4);
+  v += sin(length(p) * 10.0 - flow * 2.0) * (0.45 + u_activity);
+  float ripple = sin(length(p) * 14.0 - u_time * 4.0) * u_tool;
+  ripple += sin(length(p) * 11.0 - u_time * 3.2) * u_edit;
+  float t = 0.5 + 0.5 * sin(v + u_activity * 2.0 + ripple);
   vec3 col = mix(u_a, u_b, t);
-  col *= u_gain + u_energy * 0.9 + u_burst * 0.25;
+  col *= u_gain + u_activity * 0.7 + u_think * 0.15 + u_tool * 0.2 + u_edit * 0.28;
   outColor = vec4(col, 1.0);
 }`;
 
@@ -57,7 +62,7 @@ export default {
   init({ canvas, theme }) {
     this.canvas = canvas;
     this.theme = theme;
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
     this.gl = gl;
     if (!gl) return;
     this.prog = program(gl, VS, FS);
@@ -68,18 +73,18 @@ export default {
   render() {
     const { gl, signals, theme } = this;
     if (!gl || !signals) return;
-    const burst = signals.pulses.reduce((sum, item) => sum + item.strength * Math.exp(-item.age * 2), 0);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(this.prog);
     gl.uniform1f(gl.getUniformLocation(this.prog, "u_time"), signals.time);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_energy"), signals.energy);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_burst"), Math.min(burst, 2));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_activity"), signals.activity ?? signals.energy);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_tool"), accentLevel(signals.onsets, "tool"));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_edit"), accentLevel(signals.onsets, "edit"));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_think"), accentLevel(signals.onsets, "thinking"));
     gl.uniform2f(gl.getUniformLocation(this.prog, "u_res"), this.canvas.width, this.canvas.height);
-    // Synthwave's mid purple and pink are one hue, so pair the pink with the cyan.
     const synth = theme.id === "synthwave";
     const a = hexRgb(synth ? theme.palette[2] : theme.palette[1]);
     const b = hexRgb(synth ? theme.palette[3] : theme.palette[2]);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_gain"), synth ? 0.55 : 0.35);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_gain"), synth ? 0.62 : 0.48);
     gl.uniform3f(gl.getUniformLocation(this.prog, "u_a"), a[0], a[1], a[2]);
     gl.uniform3f(gl.getUniformLocation(this.prog, "u_b"), b[0], b[1], b[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

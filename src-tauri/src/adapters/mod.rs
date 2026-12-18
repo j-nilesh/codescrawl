@@ -43,6 +43,12 @@ pub trait Tracker: Send {
     fn view(&self) -> SessionView;
     fn set_partial(&mut self, partial: bool);
     fn last_ts(&self) -> i64;
+    /// True while the latest work is a tool call or edit and no end-of-turn arrived.
+    fn waiting(&self) -> bool {
+        false
+    }
+    /// Apply usage numbers from a line without copying text or emitting a live event.
+    fn absorb_usage(&mut self, _line: &Value) {}
 }
 
 pub fn adapters(ledger: Arc<Ledger>) -> Vec<Box<dyn SourceAdapter>> {

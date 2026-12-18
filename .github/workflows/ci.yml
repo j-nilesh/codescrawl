@@ -26,7 +26,7 @@ jobs:
           workspaces: src-tauri
       - name: WebKitGTK
         run: |
-          pkgs="libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config xvfb strace"
+          pkgs="libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config xvfb strace libgl1-mesa-dri"
           ok=0
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y $pkgs; then
@@ -46,6 +46,8 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
       - run: node --test ui/tests/*.test.js
       - run: cargo build --manifest-path src-tauri/Cargo.toml --release
+      - name: Strict visualizer self-test
+        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" src-tauri/target/release/codescrawl --replay fixtures/activity/home --selftest --exit-after 180
       - run: bash scripts/check-no-network.sh
 
   msrv:

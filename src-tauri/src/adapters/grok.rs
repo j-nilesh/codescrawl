@@ -41,6 +41,7 @@ impl SourceAdapter for Grok {
 struct GrokTrack {
     view: SessionView,
     last_ts_ms: i64,
+    waiting: bool,
 }
 
 impl GrokTrack {
@@ -56,20 +57,28 @@ impl GrokTrack {
         Self {
             view,
             last_ts_ms: 0,
+            waiting: false,
         }
     }
 
     fn emit(&mut self, kind: Kind, tool: Option<String>, file: Option<String>) -> Event {
-        self.view.status = kind.status().to_string();
-        self.view.action = match kind {
-            Kind::Thinking => "Thinking".into(),
-            Kind::Idle => "Idle".into(),
-            Kind::Tool | Kind::Edit => {
-                redact::action(tool.as_deref().unwrap_or("tool"), file.as_deref())
-            }
-            Kind::Tokens => self.view.action.clone(),
-        };
-        self.view.active = self.view.status != "idle";
+        if kind.holds_turn() {
+            self.waiting = true;
+        } else if kind == Kind::Idle {
+            self.waiting = false;
+        }
+        if !kind.keeps_status() {
+            self.view.status = kind.status().to_string();
+            self.view.action = match kind {
+                Kind::Thinking => "Thinking".into(),
+                Kind::Idle => "Idle".into(),
+                Kind::Tool | Kind::Edit => {
+                    redact::action(tool.as_deref().unwrap_or("tool"), file.as_deref())
+                }
+                Kind::Tokens | Kind::Activity => self.view.action.clone(),
+            };
+            self.view.active = self.view.status != "idle";
+        }
         Event {
             ts_ms: self.last_ts_ms,
             kind,
@@ -83,6 +92,9 @@ impl Tracker for GrokTrack {
     fn set_partial(&mut self, _partial: bool) {}
     fn last_ts(&self) -> i64 {
         self.last_ts_ms
+    }
+    fn waiting(&self) -> bool {
+        self.waiting
     }
     fn view(&self) -> SessionView {
         self.view.clone()
@@ -114,7 +126,8 @@ impl Tracker for GrokTrack {
             }
             "turn_completed" | "subagent_finished" => vec![self.emit(Kind::Idle, None, None)],
             "subagent_spawned" => vec![self.emit(Kind::Tool, Some("subagent".into()), None)],
-            _ => Vec::new(),
+            "" => Vec::new(),
+            _ => vec![self.emit(Kind::Activity, None, None)],
         }
     }
 }

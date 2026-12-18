@@ -1,3 +1,5 @@
+import { accentLevel } from "../engine/signals.js";
+
 export default {
   id: "geometry",
   name: "Geometry",
@@ -20,14 +22,19 @@ export default {
     ctx.clearRect(0, 0, w, h);
     const cx = w * 0.5;
     const cy = h * 0.55;
-    const pulse = signals.pulses.reduce((sum, item) => sum + item.strength * Math.exp(-item.age * 1.6), 0);
+    const activity = signals.activity ?? signals.energy;
+    const tool = accentLevel(signals.onsets, "tool");
+    const edit = accentLevel(signals.onsets, "edit");
+    const think = accentLevel(signals.onsets, "thinking");
+    const speed = signals.reducedMotion ? 0.25 : 1;
     const rings = 5;
     for (let ring = rings; ring >= 1; ring -= 1) {
-      const sides = 3 + ((ring + Math.floor(signals.time * 0.15)) % 5);
-      const radius = (48 + ring * 36 + signals.energy * 80 + pulse * 28) * (canvas.height / 700);
+      const sides = 3 + (ring % 5);
+      const breathe = 1 + Math.sin(signals.time * 0.7 * speed + ring) * (0.03 + think * 0.04);
+      const radius = (56 + ring * 34 + activity * 70) * breathe * (canvas.height / 700);
       ctx.beginPath();
       for (let i = 0; i <= sides; i += 1) {
-        const ang = signals.time * (0.25 + ring * 0.05) + (i / sides) * Math.PI * 2 + ring;
+        const ang = signals.time * (0.25 + ring * 0.05) * speed + (i / sides) * Math.PI * 2 + ring;
         const x = cx + Math.cos(ang) * radius;
         const y = cy + Math.sin(ang) * radius * 0.72;
         if (i === 0) ctx.moveTo(x, y);
@@ -35,12 +42,33 @@ export default {
       }
       ctx.closePath();
       ctx.strokeStyle = ring % 2 === 0 ? this.theme.palette[2] : this.theme.palette[3];
-      ctx.globalAlpha = 0.45 + signals.energy * 0.5;
-      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.55 + activity * 0.4;
+      ctx.lineWidth = 2 + tool * 1.2;
       ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 6;
+      ctx.shadowBlur = 8;
       ctx.stroke();
     }
+    const pulseRings = edit > 0.05 ? 2 : tool > 0.05 ? 1 : 0;
+    for (let i = 0; i < pulseRings; i += 1) {
+      const age = Math.min(1, (tool + edit) * 0.6);
+      const radius = (40 + age * 180 + i * 28) * (canvas.height / 700);
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = this.theme.palette[3];
+      ctx.globalAlpha = 0.35 + (i === 0 ? tool : edit) * 0.4;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    const sessions = (signals.sessions || []).filter((session) => session.active).slice(0, 4);
+    sessions.forEach((session, index) => {
+      const ang = signals.time * 0.4 * speed + index * 1.4;
+      const orbit = (150 + activity * 30) * (canvas.height / 700);
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ang) * orbit, cy + Math.sin(ang) * orbit * 0.72, 4 + activity * 3, 0, Math.PI * 2);
+      ctx.fillStyle = index % 2 ? this.theme.palette[3] : this.theme.palette[2];
+      ctx.globalAlpha = 0.8;
+      ctx.fill();
+    });
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
   },

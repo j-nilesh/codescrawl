@@ -32,8 +32,22 @@ export function tokenLabel(session, compact) {
   return session.since_open ? `${text} since open` : text;
 }
 
-export function rateText(rate, status) {
+export function rateText(rate, status, eventRate) {
+  const flowing = Number.isFinite(rate) && rate >= 1;
+  if (flowing) return `${Math.max(0, rate).toFixed(1)}/s`;
+  if (status && status !== "idle") {
+    if (Number.isFinite(eventRate) && eventRate >= 0.5) return `${eventRate.toFixed(1)}/s`;
+    return status;
+  }
   if (rate == null || !Number.isFinite(rate)) return "—";
-  if (status !== "idle" && rate <= 0) return "—";
   return `${Math.max(0, rate).toFixed(1)}/s`;
+}
+
+/** Overall HUD label. tok/s only while tokens are flowing. */
+export function hudRate(rate, status, eventRate, hasTokenRate) {
+  if (!hasTokenRate && (!status || status === "idle")) return "— tok/s";
+  const text = rateText(rate, status, eventRate);
+  if (text.endsWith("/s") && Number.isFinite(rate) && rate >= 1) return `${text.slice(0, -2)} tok/s`;
+  if (text.endsWith("/s")) return `${text.slice(0, -2)} evt/s`;
+  return text;
 }

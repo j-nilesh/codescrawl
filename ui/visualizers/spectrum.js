@@ -1,3 +1,7 @@
+import { accentLevel } from "../engine/signals.js";
+
+const BARS = 48;
+
 export default {
   id: "spectrum",
   name: "Spectrum",
@@ -8,8 +12,13 @@ export default {
   init({ canvas }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.levels = Array.from({ length: 48 }, () => 0.04);
-    this.peaks = Array.from({ length: 48 }, () => 0.04);
+    this.levels = new Float32Array(BARS);
+    this.peaks = new Float32Array(BARS);
+    for (let i = 0; i < BARS; i += 1) {
+      const warm = 0.22 + 0.12 * Math.sin(i * 0.45);
+      this.levels[i] = warm;
+      this.peaks[i] = warm + 0.04;
+    }
   },
   update(signals) {
     this.signals = signals;
@@ -21,14 +30,28 @@ export default {
     const h = canvas.height;
     const theme = this.theme;
     ctx.clearRect(0, 0, w, h);
-    const n = this.levels.length;
-    const gap = w / n;
-    const energy = signals.energy;
-    const pulse = signals.pulses.reduce((sum, item) => sum + item.strength * Math.exp(-item.age * 2.2), 0);
-    for (let i = 0; i < n; i += 1) {
-      const wave = 0.5 + 0.5 * Math.sin(signals.time * 1.4 + i * 0.45);
-      const target = 0.05 + energy * (0.25 + 0.75 * wave) + pulse * (0.15 + (i % 5) * 0.03);
-      this.levels[i] += (target - this.levels[i]) * (1 - Math.exp(-dt / 0.12));
+    const gap = w / BARS;
+    const activity = signals.activity ?? signals.energy;
+    const tool = accentLevel(signals.onsets, "tool");
+    const edit = accentLevel(signals.onsets, "edit");
+    const think = accentLevel(signals.onsets, "thinking");
+    const speed = signals.reducedMotion ? 0.35 : 1;
+    const follow = 1 - Math.exp(-dt / 0.12);
+    const sessions = signals.sessions || [];
+    for (let i = 0; i < BARS; i += 1) {
+      const wave =
+        0.5 +
+        0.28 * Math.sin(signals.time * 1.4 * speed + i * 0.45) +
+        0.16 * Math.sin(signals.time * 0.7 * speed + i * 0.19) +
+        0.08 * Math.sin(signals.time * 2.3 * speed - i * 0.31);
+      const travel = tool * Math.exp(-(((i / BARS) - ((signals.time * 0.55 * speed) % 1)) ** 2) * 18);
+      const target =
+        0.16 +
+        activity * (0.22 + 0.5 * wave) +
+        think * 0.08 +
+        travel * 0.28 +
+        edit * (0.1 + 0.08 * Math.sin(signals.time * 8));
+      this.levels[i] += (target - this.levels[i]) * follow;
       if (this.levels[i] > this.peaks[i]) this.peaks[i] = this.levels[i];
       this.peaks[i] += (this.levels[i] - this.peaks[i]) * (1 - Math.exp(-dt / 0.7));
       const baseline = h * 0.78;
@@ -37,15 +60,17 @@ export default {
       const x = i * gap + gap * 0.15;
       const bw = gap * 0.7;
       const y = baseline - bh;
-      ctx.fillStyle = theme.palette[2];
-      ctx.globalAlpha = 0.9;
+      const lane = sessions.length ? sessions[i % Math.min(sessions.length, 4)] : null;
+      ctx.fillStyle = lane && sessions.length > 1 ? theme.palette[2 + (lane.lane % 2)] : theme.palette[2];
+      ctx.globalAlpha = 0.92;
       ctx.fillRect(x, y, bw, bh);
       ctx.globalAlpha = 0.28;
       ctx.fillRect(x, baseline, bw, Math.min(bh * 0.45, h - baseline));
       ctx.globalAlpha = 1;
       ctx.fillStyle = theme.palette[3];
-      const peakY = Math.max(2, baseline - Math.min(this.peaks[i] * h * 0.72, maxBar) - 3);
-      ctx.fillRect(x, peakY, bw, 2);
+      const peakLift = edit * 6;
+      const peakY = Math.max(2, baseline - Math.min(this.peaks[i] * h * 0.72, maxBar) - 3 - peakLift);
+      ctx.fillRect(x, peakY, bw, 2 + edit * 1.5);
     }
     ctx.globalAlpha = 1;
   },
