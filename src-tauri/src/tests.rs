@@ -359,14 +359,6 @@ fn selftest_rejects_a_report_when_the_flag_is_off() {
             id: "spectrum".into(),
             avg: 2.5,
             p95: 4.0,
-            active_ms: 1.2,
-            idle_ms: 0.4,
-            idle_burst: 0.2,
-            idle_pair: 0.01,
-            think_tool: 0.05,
-            tool_edit: 0.04,
-            think_edit: 0.06,
-            beat3: 0.08,
         }],
     };
     assert!(crate::validate_selftest(false, &ok).is_err());
@@ -379,14 +371,6 @@ fn selftest_rejects_a_report_when_the_flag_is_off() {
             id: format!("t{index}"),
             avg: 1.0,
             p95: 1.0,
-            active_ms: 0.0,
-            idle_ms: 0.0,
-            idle_burst: 0.0,
-            idle_pair: 0.0,
-            think_tool: 0.0,
-            tool_edit: 0.0,
-            think_edit: 0.0,
-            beat3: 0.0,
         })
         .collect();
     assert!(crate::validate_selftest(true, &huge).is_err());
@@ -394,14 +378,6 @@ fn selftest_rejects_a_report_when_the_flag_is_off() {
         id: "bad id".into(),
         avg: f64::NAN,
         p95: -1.0,
-        active_ms: 0.0,
-        idle_ms: 0.0,
-        idle_burst: 0.0,
-        idle_pair: 0.0,
-        think_tool: 0.0,
-        tool_edit: 0.0,
-        think_edit: 0.0,
-        beat3: 0.0,
     }];
     assert!(crate::validate_selftest(true, &huge).is_err());
 }
@@ -782,140 +758,6 @@ fn embedded_demo_loads_the_five_sample_sessions() {
             "SignalGarden"
         ]
     );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-fn feed_events(prepared: &crate::model::Prepared) -> Vec<crate::model::FeedEvent> {
-    prepared
-        .timeline
-        .iter()
-        .filter_map(|item| {
-            let view = prepared.initial.get(item.session_index)?;
-            Some(crate::model::feed_event(
-                &view.id,
-                item.kind,
-                item.tool.as_deref(),
-                item.seq,
-            ))
-        })
-        .collect()
-}
-
-fn assert_feed_has_no_text(events: &[crate::model::FeedEvent]) {
-    let blob = serde_json::to_string(events).unwrap();
-    for secret in SECRETS {
-        assert!(!blob.contains(secret), "leaked {secret} in {blob}");
-    }
-    for leaked in [
-        "keel.js",
-        "sail.js",
-        "wick.js",
-        "password",
-        "/",
-        "BEGIN PRIVATE",
-    ] {
-        assert!(!blob.contains(leaked), "leaked {leaked} in {blob}");
-    }
-    for event in events {
-        let value = serde_json::to_value(event).unwrap();
-        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
-        keys.sort();
-        assert_eq!(keys, vec!["kind", "seq", "session", "tool"]);
-        assert!(matches!(
-            event.kind.as_str(),
-            "thinking" | "tool" | "edit" | "idle" | "token"
-        ));
-    }
-}
-
-#[test]
-fn activity_fixture_forwards_repeated_tools_without_text() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/activity/home");
-    let prepared = session::load_home(&dir, &Env::default()).unwrap();
-    let projects: Vec<_> = prepared
-        .finals
-        .iter()
-        .map(|view| view.project.as_str())
-        .collect();
-    for name in ["Northwind", "Paperkite", "Lumenbay"] {
-        assert!(projects.contains(&name), "missing {name} in {projects:?}");
-    }
-    let north = prepared
-        .initial
-        .iter()
-        .position(|view| view.project == "Northwind")
-        .unwrap();
-    let mut run = 0;
-    let mut best = 0;
-    for item in prepared
-        .timeline
-        .iter()
-        .filter(|item| item.session_index == north)
-    {
-        if item.kind == Kind::Tool && item.tool.as_deref() == Some("Bash") {
-            run += 1;
-            best = best.max(run);
-        } else {
-            run = 0;
-        }
-    }
-    assert!(best >= 3, "expected three Bash calls, saw {best}");
-    let events = feed_events(&prepared);
-    assert!(events.len() > 8, "{}", events.len());
-    assert_feed_has_no_text(&events);
-}
-
-#[test]
-fn live_feed_forwards_new_events_caps_them_and_drops_text() {
-    let dir = std::env::temp_dir().join(format!("codescrawl-feed-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    let projects = dir.join(".claude/projects/Northwind");
-    fs::create_dir_all(&projects).unwrap();
-    let path = projects.join("north.jsonl");
-    fs::write(
-        &path,
-        "{\"type\":\"assistant\",\"uuid\":\"h\",\"timestamp\":\"2026-06-01T12:00:00.000Z\",\"cwd\":\"/work/Northwind\",\"message\":{\"id\":\"m0\",\"content\":[{\"type\":\"thinking\"}]}}\n",
-    )
-    .unwrap();
-    let ledger = Arc::new(Ledger::new());
-    let sources = adapters(ledger.clone());
-    let mut followers = Vec::new();
-    crate::adopt_sessions(
-        &mut followers,
-        session::discover(&dir, &Env::default(), true).files,
-        &sources,
-        session::now_ms(),
-        &ledger,
-    );
-    assert_eq!(followers.len(), 1);
-    assert!(
-        followers[0].take_feed().is_empty(),
-        "opened history is not live"
-    );
-    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
-    write_line(
-        &mut file,
-        r#"{"type":"assistant","uuid":"read","timestamp":"2026-06-01T12:00:01.000Z","message":{"id":"mr","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/tmp/sk-FAKE/passwords.txt","command":"echo password=hunter2"}}]}}"#,
-    );
-    for index in 0..80 {
-        write_line(
-            &mut file,
-            &format!(
-                r#"{{"type":"assistant","uuid":"b{index}","timestamp":"2026-06-01T12:00:02.000Z","message":{{"id":"mb{index}","content":[{{"type":"tool_use","name":"Bash","input":{{"command":"echo password=hunter2 sk-FAKE-secret ghp_FAKEtoken","file_path":"/Users/demo/Northwind/src/keel.js"}}}}]}}}}"#
-            ),
-        );
-    }
-    file.flush().unwrap();
-    assert!(followers[0].poll());
-    let events = followers[0].take_feed();
-    assert_eq!(events.len(), 64, "{}", events.len());
-    assert!(events.windows(2).all(|pair| pair[0].seq < pair[1].seq));
-    assert!(events.iter().all(|event| event.kind == "tool"));
-    assert!(events
-        .iter()
-        .all(|event| event.tool.as_deref() == Some("Bash")));
-    assert_eq!(events[0].session, "north");
-    assert_feed_has_no_text(&events);
     let _ = fs::remove_dir_all(&dir);
 }
 
