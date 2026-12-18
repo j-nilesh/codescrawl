@@ -1,4 +1,4 @@
-import { hexRgb } from "../engine/signals.js";
+import { accentLevel, hexRgb } from "../engine/signals.js";
 
 function program(gl, vs, fs) {
   const compile = (type, source) => {
@@ -23,21 +23,30 @@ void main() {
 const FS = `#version 300 es
 precision mediump float;
 uniform float u_time;
-uniform float u_energy;
-uniform float u_burst;
+uniform float u_activity;
+uniform float u_tool;
+uniform float u_edit;
+uniform float u_think;
+uniform float u_lanes;
 uniform vec3 u_color;
+uniform vec3 u_alt;
 uniform vec2 u_res;
 out vec4 outColor;
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
   float ang = atan(uv.y, uv.x);
   float dist = length(uv) + 0.15;
-  float speed = 0.35 + u_energy * 1.4 + u_burst * 0.8;
+  float speed = 0.28 + u_activity * 0.85;
   float z = 1.0 / dist + u_time * speed;
   float ribs = abs(sin(z * 8.0 + ang * 3.0));
-  float stars = smoothstep(0.92, 1.0, fract(sin(floor(z * 6.0) * 12.9 + floor(ang * 8.0) * 78.2) * 43758.5));
-  float glow = ribs * (0.35 + u_energy) + stars * (0.4 + u_burst);
-  vec3 col = u_color * glow * (0.55 + 0.45 * sin(u_time + dist * 4.0));
+  float stars = smoothstep(0.9, 1.0, fract(sin(floor(z * 6.0) * 12.9 + floor(ang * 8.0) * 78.2) * 43758.5));
+  float ring = smoothstep(0.08, 0.0, abs(dist - fract(u_time * 0.45) * 0.7));
+  float ring2 = smoothstep(0.07, 0.0, abs(dist - fract(u_time * 0.45 + 0.35) * 0.7));
+  float glow = ribs * (0.62 + u_activity * 0.7 + u_think * 0.2) + stars * (0.45 + u_activity * 0.3);
+  glow += ring * u_tool * 0.8 + (ring + ring2) * u_edit * 0.7;
+  float lane = step(0.5, mod(floor(ang * u_lanes / 3.14159), 2.0));
+  vec3 col = mix(u_color, u_alt, lane * step(1.5, u_lanes)) * glow;
+  col += u_color * 0.08;
   outColor = vec4(col, 1.0);
 }`;
 
@@ -55,7 +64,7 @@ export default {
   init({ canvas, theme }) {
     this.canvas = canvas;
     this.theme = theme;
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
     this.gl = gl;
     if (!gl) return;
     this.prog = program(gl, VS, FS);
@@ -66,15 +75,20 @@ export default {
   render() {
     const { gl, signals, theme } = this;
     if (!gl || !signals) return;
-    const burst = signals.pulses.reduce((sum, item) => sum + item.strength * Math.exp(-item.age * 2), 0);
+    const lanes = Math.max(1, Math.min(4, (signals.sessions || []).filter((session) => session.active).length || 1));
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(this.prog);
     gl.uniform1f(gl.getUniformLocation(this.prog, "u_time"), signals.time);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_energy"), signals.energy);
-    gl.uniform1f(gl.getUniformLocation(this.prog, "u_burst"), Math.min(burst, 2));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_activity"), signals.activity ?? signals.energy);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_tool"), accentLevel(signals.onsets, "tool"));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_edit"), accentLevel(signals.onsets, "edit"));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_think"), accentLevel(signals.onsets, "thinking"));
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_lanes"), lanes);
     gl.uniform2f(gl.getUniformLocation(this.prog, "u_res"), this.canvas.width, this.canvas.height);
     const rgb = hexRgb(theme.palette[2]);
+    const alt = hexRgb(theme.palette[3]);
     gl.uniform3f(gl.getUniformLocation(this.prog, "u_color"), rgb[0], rgb[1], rgb[2]);
+    gl.uniform3f(gl.getUniformLocation(this.prog, "u_alt"), alt[0], alt[1], alt[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   },
   resize() {},

@@ -62,6 +62,8 @@ struct ClaudeTrack {
     last_ts_ms: i64,
     partial: bool,
     saw_usage: bool,
+    /// Tool or edit is still the open turn. End-of-turn clears it.
+    waiting: bool,
 }
 
 impl ClaudeTrack {
@@ -78,6 +80,7 @@ impl ClaudeTrack {
             last_ts_ms: 0,
             partial: false,
             saw_usage: false,
+            waiting: false,
         }
     }
 
@@ -109,7 +112,12 @@ impl ClaudeTrack {
     }
 
     fn emit(&mut self, kind: Kind, tool: Option<String>, file: Option<String>) -> Event {
-        if kind != Kind::Tokens {
+        if kind.holds_turn() {
+            self.waiting = true;
+        } else if kind == Kind::Idle {
+            self.waiting = false;
+        }
+        if !kind.keeps_status() {
             self.view.status = kind.status().to_string();
             self.view.action = match kind {
                 Kind::Thinking => "Thinking".into(),
@@ -117,7 +125,7 @@ impl ClaudeTrack {
                 Kind::Tool | Kind::Edit => {
                     redact::action(tool.as_deref().unwrap_or("tool"), file.as_deref())
                 }
-                Kind::Tokens => self.view.action.clone(),
+                Kind::Tokens | Kind::Activity => self.view.action.clone(),
             };
             self.view.active = self.view.status != "idle";
         }
@@ -137,10 +145,35 @@ impl Tracker for ClaudeTrack {
     fn last_ts(&self) -> i64 {
         self.last_ts_ms
     }
+    fn waiting(&self) -> bool {
+        self.waiting
+    }
+    fn absorb_usage(&mut self, value: &Value) {
+        if value.get("type").and_then(|item| item.as_str()) != Some("assistant") {
+            return;
+        }
+        let Some(message) = value.get("message") else {
+            return;
+        };
+        let Some(usage) = message.get("usage") else {
+            return;
+        };
+        let Some(message_id) = message.get("id").and_then(|item| item.as_str()) else {
+            return;
+        };
+        if message_id.is_empty() {
+            return;
+        }
+        let request_id = value
+            .get("requestId")
+            .and_then(|item| item.as_str())
+            .unwrap_or("");
+        self.apply_usage(message_id, request_id, usage);
+    }
     fn view(&self) -> SessionView {
         let mut view = self.view.clone();
-        if self.saw_usage {
-            let (total, output) = self.ledger.totals_for(&self.owner);
+        let (total, output) = self.ledger.totals_for(&self.owner);
+        if self.saw_usage || total > 0 {
             view.tokens = Some(total);
             view.output = Some(output);
             view.since_open = self.partial;
@@ -151,13 +184,24 @@ impl Tracker for ClaudeTrack {
         view
     }
     fn ingest(&mut self, value: &Value) -> Vec<Event> {
-        if let Some(uuid) = value.get("uuid").and_then(|item| item.as_str()) {
-            if !self.ledger.see_uuid(&self.owner, uuid) {
-                return Vec::new();
-            }
-        }
+        let fresh = match value.get("uuid").and_then(|item| item.as_str()) {
+            Some(uuid) => self.ledger.see_uuid(&self.owner, uuid),
+            None => true,
+        };
+        // A re-read of a line already counted still updates the clock and
+        // project. Skipping the stamp left a re-adopted session at time zero,
+        // and eviction then dropped it before its total could be shown.
         self.stamp(value);
-        if value.get("type").and_then(|item| item.as_str()) != Some("assistant") {
+        if !fresh {
+            return Vec::new();
+        }
+        let typ = value.get("type").and_then(|item| item.as_str());
+        if typ != Some("assistant") {
+            // User prompts and tool results are a content-free pulse. Only the
+            // line type is read. Text, commands, and paths stay in the file.
+            if typ == Some("user") {
+                return vec![self.emit(Kind::Activity, None, None)];
+            }
             return Vec::new();
         }
         let Some(message) = value.get("message") else {

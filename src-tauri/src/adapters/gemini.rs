@@ -123,7 +123,7 @@ impl GeminiTrack {
     }
 
     fn emit(&mut self, kind: Kind, tool: Option<String>, file: Option<String>) -> Event {
-        if kind != Kind::Tokens {
+        if !kind.keeps_status() {
             self.view.status = kind.status().to_string();
             self.view.action = match kind {
                 Kind::Thinking => "Thinking".into(),
@@ -131,7 +131,7 @@ impl GeminiTrack {
                 Kind::Tool | Kind::Edit => {
                     redact::action(tool.as_deref().unwrap_or("tool"), file.as_deref())
                 }
-                Kind::Tokens => self.view.action.clone(),
+                Kind::Tokens | Kind::Activity => self.view.action.clone(),
             };
             self.view.active = self.view.status != "idle";
         }

@@ -1,8 +1,8 @@
 use crate::adapters::{adapters, ids, Env};
 use crate::follow::Assembler;
 use crate::ledger::{Ledger, Usage};
-use crate::model::{Kind, STALE_AFTER_MS};
-use crate::session::{self, inter_event_gap_ms, live_view};
+use crate::model::{Kind, STALE_AFTER_MS, WAITING_AFTER_MS};
+use crate::session::{self, inter_event_gap_ms, live_view, live_view_waiting};
 use crate::timeutil::parse_iso;
 use std::fs;
 use std::io::Write;
@@ -350,36 +350,47 @@ fn compact_window_remembers_the_full_size() {
     assert_eq!((full.min_width, full.min_height), (860.0, 560.0));
 }
 
+fn timing(id: &str, avg: f64, p95: f64, passed: bool) -> crate::SelftestTiming {
+    crate::SelftestTiming {
+        id: id.into(),
+        avg,
+        p95,
+        coverage: 0.2,
+        variance: 0.2,
+        jump: 0.1,
+        cold: 0.2,
+        gap03: 0.2,
+        gap2: 0.2,
+        gap6: 0.2,
+        react: 0.2,
+        beat3: 0.2,
+        passed,
+    }
+}
+
 #[test]
 fn selftest_rejects_a_report_when_the_flag_is_off() {
     let ok = crate::SelftestReport {
         webgl: true,
         presets: 1,
-        timings: vec![crate::SelftestTiming {
-            id: "spectrum".into(),
-            avg: 2.5,
-            p95: 4.0,
-        }],
+        timings: vec![timing("spectrum", 2.5, 4.0, true)],
     };
     assert!(crate::validate_selftest(false, &ok).is_err());
     let line = crate::validate_selftest(true, &ok).unwrap();
     assert!(line.starts_with("SELFTEST webgl=1 presets=1"));
     assert!(line.contains("spectrum_avg=2.50"));
+    assert!(line.contains("spectrum_ok=1"));
     let mut huge = ok;
     huge.timings = (0..40)
-        .map(|index| crate::SelftestTiming {
-            id: format!("t{index}"),
-            avg: 1.0,
-            p95: 1.0,
-        })
+        .map(|index| timing(&format!("t{index}"), 1.0, 1.0, true))
         .collect();
     assert!(crate::validate_selftest(true, &huge).is_err());
-    huge.timings = vec![crate::SelftestTiming {
-        id: "bad id".into(),
-        avg: f64::NAN,
-        p95: -1.0,
-    }];
+    huge.timings = vec![timing("bad id", f64::NAN, -1.0, true)];
     assert!(crate::validate_selftest(true, &huge).is_err());
+    huge.timings = vec![timing("spectrum", 2.5, 4.0, false)];
+    let failed = crate::validate_selftest(true, &huge).unwrap_err();
+    assert!(failed.contains("spectrum_cover="));
+    assert!(failed.contains("failed=spectrum"));
 }
 
 #[test]
@@ -769,7 +780,317 @@ fn stale_live_session_is_idle() {
     let idle = live_view(view.clone(), 1_000, 1_000 + STALE_AFTER_MS + 1);
     assert_eq!(idle.status, "idle");
     assert!(!idle.active);
-    let fresh = live_view(view, 50_000, 51_000);
+    let fresh = live_view(view.clone(), 50_000, 51_000);
     assert_eq!(fresh.status, "editing");
     assert!(fresh.active);
+    let waiting = live_view_waiting(view.clone(), 1_000, 1_000 + STALE_AFTER_MS + 1, true);
+    assert_eq!(waiting.status, "editing");
+    assert!(waiting.active);
+    let expired = live_view_waiting(view, 1_000, 1_000 + WAITING_AFTER_MS + 1, true);
+    assert_eq!(expired.status, "idle");
+    assert!(!expired.active);
+}
+
+fn feed_events(prepared: &crate::model::Prepared) -> Vec<crate::model::FeedEvent> {
+    prepared
+        .timeline
+        .iter()
+        .filter_map(|item| {
+            let view = prepared.initial.get(item.session_index)?;
+            Some(crate::model::feed_event(
+                &view.id,
+                item.kind,
+                item.tool.as_deref(),
+                item.seq,
+            ))
+        })
+        .collect()
+}
+
+fn assert_feed_has_no_text(events: &[crate::model::FeedEvent]) {
+    let blob = serde_json::to_string(events).unwrap();
+    for secret in SECRETS {
+        assert!(!blob.contains(secret), "leaked {secret} in {blob}");
+    }
+    for leaked in [
+        "keel.js",
+        "sail.js",
+        "wick.js",
+        "password",
+        "/",
+        "BEGIN PRIVATE",
+    ] {
+        assert!(!blob.contains(leaked), "leaked {leaked} in {blob}");
+    }
+    for event in events {
+        let value = serde_json::to_value(event).unwrap();
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, vec!["kind", "seq", "session", "tool"]);
+        assert!(matches!(
+            event.kind.as_str(),
+            "thinking" | "tool" | "edit" | "idle" | "token" | "activity"
+        ));
+    }
+}
+
+#[test]
+fn activity_fixture_forwards_repeated_tools_without_text() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/activity/home");
+    let prepared = session::load_home(&dir, &Env::default()).unwrap();
+    let projects: Vec<_> = prepared
+        .finals
+        .iter()
+        .map(|view| view.project.as_str())
+        .collect();
+    for name in ["Northwind", "Paperkite", "Lumenbay"] {
+        assert!(projects.contains(&name), "missing {name} in {projects:?}");
+    }
+    let north = prepared
+        .initial
+        .iter()
+        .position(|view| view.project == "Northwind")
+        .unwrap();
+    let mut run = 0;
+    let mut best = 0;
+    for item in prepared
+        .timeline
+        .iter()
+        .filter(|item| item.session_index == north)
+    {
+        if item.kind == Kind::Tool && item.tool.as_deref() == Some("Bash") {
+            run += 1;
+            best = best.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    assert!(best >= 3, "expected three Bash calls, saw {best}");
+    let events = feed_events(&prepared);
+    assert!(events.iter().any(|event| event.kind == "activity"));
+    assert_feed_has_no_text(&events);
+}
+
+#[test]
+fn live_feed_forwards_new_events_caps_them_and_drops_text() {
+    let dir = std::env::temp_dir().join(format!("codescrawl-feed-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let projects = dir.join(".claude/projects/Northwind");
+    fs::create_dir_all(&projects).unwrap();
+    let path = projects.join("north.jsonl");
+    fs::write(
+        &path,
+        "{\"type\":\"assistant\",\"uuid\":\"h\",\"timestamp\":\"2026-06-01T12:00:00.000Z\",\"cwd\":\"/work/Northwind\",\"message\":{\"id\":\"m0\",\"content\":[{\"type\":\"thinking\"}]}}\n",
+    )
+    .unwrap();
+    let ledger = Arc::new(Ledger::new());
+    let sources = adapters(ledger.clone());
+    let mut followers = Vec::new();
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        session::now_ms(),
+        &ledger,
+    );
+    assert_eq!(followers.len(), 1);
+    assert!(
+        followers[0].take_feed().is_empty(),
+        "opened history is not live"
+    );
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write_line(
+        &mut file,
+        r#"{"type":"assistant","uuid":"read","timestamp":"2026-06-01T12:00:01.000Z","message":{"id":"mr","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/tmp/sk-FAKE/passwords.txt","command":"echo password=hunter2"}}]}}"#,
+    );
+    for index in 0..80 {
+        write_line(
+            &mut file,
+            &format!(
+                r#"{{"type":"assistant","uuid":"b{index}","timestamp":"2026-06-01T12:00:02.000Z","message":{{"id":"mb{index}","content":[{{"type":"tool_use","name":"Bash","input":{{"command":"echo password=hunter2 sk-FAKE-secret ghp_FAKEtoken","file_path":"/Users/demo/Northwind/src/keel.js"}}}}]}}}}"#
+            ),
+        );
+    }
+    write_line(
+        &mut file,
+        r#"{"type":"user","uuid":"user-secret","timestamp":"2026-06-01T12:00:03.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"password=hunter2 sk-FAKE ghp_FAKE"}]}}"#,
+    );
+    file.flush().unwrap();
+    assert!(followers[0].poll());
+    let events = followers[0].take_feed();
+    assert_eq!(events.len(), 64, "{}", events.len());
+    assert!(events.windows(2).all(|pair| pair[0].seq < pair[1].seq));
+    assert!(events.iter().any(|event| event.kind == "activity"));
+    assert!(events.iter().any(|event| event.kind == "tool"));
+    assert!(events
+        .iter()
+        .any(|event| event.tool.as_deref() == Some("Bash")));
+    assert_eq!(events[0].session, "north");
+    assert_feed_has_no_text(&events);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn claude_usage_line(uuid: &str, message: &str, output: u64) -> String {
+    format!(
+        r#"{{"type":"assistant","uuid":"{uuid}","timestamp":"2026-06-01T12:00:00.000Z","cwd":"/work/Northwind","requestId":"r-{uuid}","message":{{"id":"{message}","content":[{{"type":"thinking"}}],"usage":{{"input_tokens":10,"output_tokens":{output}}}}}}}"#
+    )
+}
+
+#[test]
+fn replacing_a_large_claude_log_does_not_drop_the_total() {
+    let dir = std::env::temp_dir().join(format!("codescrawl-keep-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let projects = dir.join(".claude/projects/Northwind");
+    fs::create_dir_all(&projects).unwrap();
+    let path = projects.join("north.jsonl");
+    let mut file = fs::File::create(&path).unwrap();
+    write_line(&mut file, &claude_usage_line("head", "head", 100));
+    let pad = b"{\"type\":\"progress\"}\n";
+    file.write_all(&pad.repeat(9000)).unwrap();
+    write_line(&mut file, &claude_usage_line("mid", "mid", 5000));
+    file.write_all(&pad.repeat(9000)).unwrap();
+    write_line(&mut file, &claude_usage_line("tail", "tail", 50));
+    file.flush().unwrap();
+    assert!(file.metadata().unwrap().len() > 256 * 1024);
+    let ledger = Arc::new(Ledger::new());
+    let sources = adapters(ledger.clone());
+    let mut followers = Vec::new();
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        session::now_ms(),
+        &ledger,
+    );
+    let before = followers[0].tracker.view().tokens.unwrap();
+    assert!(before >= 5160, "scanned total {before}");
+    let grown = path.with_extension("next");
+    fs::copy(&path, &grown).unwrap();
+    let mut extra = fs::OpenOptions::new().append(true).open(&grown).unwrap();
+    write_line(&mut extra, &claude_usage_line("more", "more", 80));
+    extra.flush().unwrap();
+    fs::rename(&grown, &path).unwrap();
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        session::now_ms(),
+        &ledger,
+    );
+    let after = followers[0].tracker.view().tokens.unwrap();
+    assert!(after >= before, "total fell from {before} to {after}");
+    assert!(!followers[0].tracker.view().since_open);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn evicting_and_readopting_a_session_keeps_the_total() {
+    let dir = std::env::temp_dir().join(format!("codescrawl-evict-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let projects = dir.join(".claude/projects/Keep");
+    fs::create_dir_all(&projects).unwrap();
+    let now = session::now_ms();
+    let write = |name: &str, ago_ms: i64, output: u64| {
+        let ts = now - ago_ms;
+        let body = format!(
+            "{{\"type\":\"assistant\",\"uuid\":\"u-{name}\",\"timestamp\":{ts},\"cwd\":\"/work/{name}\",\"requestId\":\"r\",\"message\":{{\"id\":\"m-{name}\",\"content\":[{{\"type\":\"thinking\"}}],\"usage\":{{\"input_tokens\":1,\"output_tokens\":{output}}}}}}}\n"
+        );
+        let path = projects.join(format!("{name}.jsonl"));
+        fs::write(&path, body).unwrap();
+        let stamp = std::time::SystemTime::UNIX_EPOCH
+            + std::time::Duration::from_millis((now - ago_ms) as u64);
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(stamp).unwrap();
+    };
+    write("kept", 30_000, 400);
+    let ledger = Arc::new(Ledger::new());
+    let sources = adapters(ledger.clone());
+    let mut followers = Vec::new();
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        now,
+        &ledger,
+    );
+    let before = followers
+        .iter()
+        .find(|follower| follower.tracker.view().project == "kept")
+        .unwrap()
+        .tracker
+        .view()
+        .tokens
+        .unwrap();
+    for index in 0..12 {
+        write(&format!("S{index:02}"), 1_000 - index as i64, 1);
+    }
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        now,
+        &ledger,
+    );
+    assert!(!crate::followed_projects(&followers)
+        .iter()
+        .any(|name| name == "kept"));
+    write("kept", 100, 400);
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        now,
+        &ledger,
+    );
+    let after = followers
+        .iter()
+        .find(|follower| follower.tracker.view().project == "kept")
+        .expect("kept session was not re-adopted")
+        .tracker
+        .view()
+        .tokens
+        .unwrap();
+    assert!(after >= before, "total fell from {before} to {after}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_long_tool_call_stays_active_past_thirty_seconds() {
+    let dir = std::env::temp_dir().join(format!("codescrawl-wait-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let projects = dir.join(".claude/projects/Northwind");
+    fs::create_dir_all(&projects).unwrap();
+    let path = projects.join("north.jsonl");
+    fs::write(
+        &path,
+        "{\"type\":\"assistant\",\"uuid\":\"tool\",\"timestamp\":\"2026-06-01T12:00:00.000Z\",\"cwd\":\"/work/Northwind\",\"message\":{\"id\":\"m\",\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"echo password=hunter2\"}}]}}\n",
+    )
+    .unwrap();
+    let ledger = Arc::new(Ledger::new());
+    let sources = adapters(ledger.clone());
+    let mut followers = Vec::new();
+    crate::adopt_sessions(
+        &mut followers,
+        session::discover(&dir, &Env::default(), true).files,
+        &sources,
+        session::now_ms(),
+        &ledger,
+    );
+    assert!(followers[0].tracker.waiting());
+    let view = followers[0].tracker.view();
+    let last = followers[0].tracker.last_ts();
+    let still = live_view_waiting(view.clone(), last, last + STALE_AFTER_MS + 1_000, true);
+    assert_eq!(still.status, "tool call");
+    assert!(still.active);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write_line(
+        &mut file,
+        r#"{"type":"assistant","uuid":"done","timestamp":"2026-06-01T12:05:00.000Z","message":{"id":"end","stop_reason":"end_turn","content":[{"type":"text","text":"password=hunter2"}]}}"#,
+    );
+    file.flush().unwrap();
+    assert!(followers[0].poll());
+    assert!(!followers[0].tracker.waiting());
+    let events = followers[0].take_feed();
+    assert_feed_has_no_text(&events);
+    let _ = fs::remove_dir_all(&dir);
 }

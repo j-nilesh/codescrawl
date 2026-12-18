@@ -71,6 +71,7 @@ struct CodexTrack {
     exact: bool,
     total: u64,
     output: u64,
+    waiting: bool,
 }
 
 impl CodexTrack {
@@ -87,6 +88,7 @@ impl CodexTrack {
             exact: false,
             total: 0,
             output: 0,
+            waiting: false,
         }
     }
 
@@ -117,7 +119,12 @@ impl CodexTrack {
     }
 
     fn emit(&mut self, kind: Kind, tool: Option<String>, file: Option<String>) -> Event {
-        if kind != Kind::Tokens {
+        if kind.holds_turn() {
+            self.waiting = true;
+        } else if kind == Kind::Idle {
+            self.waiting = false;
+        }
+        if !kind.keeps_status() {
             self.view.status = kind.status().to_string();
             self.view.action = match kind {
                 Kind::Thinking => "Thinking".into(),
@@ -125,7 +132,7 @@ impl CodexTrack {
                 Kind::Tool | Kind::Edit => {
                     redact::action(tool.as_deref().unwrap_or("tool"), file.as_deref())
                 }
-                Kind::Tokens => self.view.action.clone(),
+                Kind::Tokens | Kind::Activity => self.view.action.clone(),
             };
             self.view.active = self.view.status != "idle";
         }
@@ -147,6 +154,25 @@ impl Tracker for CodexTrack {
     }
     fn last_ts(&self) -> i64 {
         self.last_ts_ms
+    }
+    fn waiting(&self) -> bool {
+        self.waiting
+    }
+    fn absorb_usage(&mut self, value: &Value) {
+        let typ = value
+            .get("type")
+            .and_then(|item| item.as_str())
+            .unwrap_or("");
+        if typ != "event_msg" {
+            return;
+        }
+        let Some(payload) = value.get("payload") else {
+            return;
+        };
+        if payload.get("type").and_then(|item| item.as_str()) != Some("token_count") {
+            return;
+        }
+        let _ = self.token_count(payload);
     }
     fn view(&self) -> SessionView {
         let mut view = self.view.clone();
@@ -188,6 +214,12 @@ impl Tracker for CodexTrack {
             ("response_item", "function_call") => self.named_call(payload),
             ("response_item", "local_shell_call") => {
                 vec![self.emit(Kind::Tool, Some("shell".into()), None)]
+            }
+            ("response_item", "function_call_output")
+            | ("response_item", "custom_tool_call_output")
+            | ("event_msg", "user_message") => {
+                // Output and user text are not read. The type alone is a pulse.
+                vec![self.emit(Kind::Activity, None, None)]
             }
             _ => Vec::new(),
         }

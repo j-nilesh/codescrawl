@@ -1,10 +1,14 @@
 import { visualizers, themes } from "./registry.js";
 import { createEngine } from "./engine/signals.js";
+import { elapsedSeconds } from "./engine/elapsed.js";
+import { createPacer } from "./engine/pace.js";
 import { readPref, writePref } from "./storage.js";
 import { EMPTY_COPY, keysHint, startBackend } from "./boot.js";
-import { rateText, sourceText, statusWord, tokenLabel } from "./format.js";
+import { hudRate, rateText, sourceText, statusWord, tokenLabel } from "./format.js";
+import { runVisualSelfTest } from "./selftest.js";
 
 const engine = createEngine();
+const pacer = createPacer();
 const storage = window.localStorage;
 let sessions = [];
 let presetId = readPref(storage, "codescrawl.preset", "spectrum");
@@ -20,6 +24,8 @@ let rawDetail = "Starting…";
 let mode = "LIVE";
 let looping = false;
 let resizeTimer = 0;
+let testing = false;
+let clock = 0;
 
 const listEl = () => document.getElementById("list");
 const nowEl = () => document.getElementById("now");
@@ -106,7 +112,7 @@ function paintDetail() {
 }
 
 function rateLabel(session) {
-  return rateText(engine.rateFor(session.id), session.status);
+  return rateText(engine.rateFor(session.id), session.status, engine.sample().eventRate);
 }
 
 function renderList() {
@@ -148,7 +154,8 @@ function renderList() {
   const lead = sessions.find((session) => session.active) || sessions[0];
   nowEl().textContent = lead ? `${hideDetails ? "Session" : lead.project} · ${lead.status}` : "Waiting";
   const finite = sessions.some((session) => engine.rateFor(session.id) != null);
-  rateEl().textContent = finite ? `${Math.max(0, overallRate).toFixed(1)} tok/s` : "— tok/s";
+  const leadStatus = lead ? lead.status : "idle";
+  rateEl().textContent = hudRate(overallRate, leadStatus, engine.sample().eventRate, finite);
   const actionEl = document.getElementById("now-action");
   if (actionEl) {
     const showAction = compact && lead && !hideDetails;
@@ -167,12 +174,14 @@ function startFrame() {
 }
 
 function frame(now) {
-  if (document.hidden) {
+  if (document.hidden || testing) {
     looping = false;
     return;
   }
-  const dt = Math.min(Math.max((now - last) / 1000, 0.001), 0.1);
+  const dt = elapsedSeconds(now, last);
   last = now;
+  clock += dt;
+  for (const event of pacer.release(clock)) engine.mark(event);
   engine.note(sessions, dt);
   const signals = engine.sample();
   overallRate = signals.tokenRate;
@@ -289,12 +298,47 @@ async function measure(viz) {
 }
 
 async function runSelfTest() {
+  testing = true;
   const available = visibleVisualizers();
   const gl = document.createElement("canvas").getContext("webgl2");
-  const timings = [];
-  for (const viz of available) {
-    const { avg, p95 } = await measure(viz);
-    timings.push({ id: viz.id, avg, p95 });
+  let timings = [];
+  try {
+    const visual = await runVisualSelfTest({
+      mount,
+      current: () => current,
+      canvas: () => canvas,
+      engine,
+      themes,
+    });
+    for (const viz of available) {
+      const { avg, p95 } = await measure(viz);
+      const row = visual.find((item) => item.id === viz.id);
+      if (row) {
+        row.avg = avg;
+        row.p95 = p95;
+      }
+    }
+    timings = visual;
+    if (available.length !== 6) {
+      timings = timings.map((row) => ({ ...row, passed: false }));
+    }
+  } catch (error) {
+    console.error(error);
+    timings = available.map((viz) => ({
+      id: viz.id,
+      avg: 0,
+      p95: 0,
+      coverage: 0,
+      variance: 0,
+      jump: 1,
+      cold: 0,
+      gap03: 0,
+      gap2: 0,
+      gap6: 0,
+      react: 0,
+      beat3: 0,
+      passed: false,
+    }));
   }
   await window.__TAURI__.core.invoke("report_selftest", {
     report: { webgl: Boolean(gl), presets: available.length, timings },
@@ -320,6 +364,8 @@ function applyBoot(flags) {
 
 function applyState(payload) {
   sessions = payload.sessions || [];
+  const now = clock;
+  for (const event of payload.events || []) pacer.push(event, now);
   mode = (payload.mode || "live").toUpperCase();
   const modeLabel = document.getElementById("mode-label");
   if (modeLabel) modeLabel.textContent = mode;

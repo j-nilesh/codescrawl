@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rateText, sourceText, statusWord, tokenLabel } from "../format.js";
+import { hudRate, rateText, sourceText, statusWord, tokenLabel } from "../format.js";
 
 test("full size shows the source in lowercase and compact uses a three-letter code", () => {
   assert.equal(sourceText("CLAUDE", false), "claude");
@@ -25,9 +25,14 @@ test("compact token counts use a short form past 999", () => {
   assert.equal(tokenLabel({ tokens: null }, true), "—");
 });
 
-test("a zero rate stays blank unless the session is idle", () => {
-  assert.equal(rateText(null, "thinking"), "—");
-  assert.equal(rateText(0, "thinking"), "—");
+test("an active session shows its status or event rate until tokens flow", () => {
+  assert.equal(rateText(null, "thinking"), "thinking");
+  assert.equal(rateText(0, "thinking"), "thinking");
+  assert.equal(rateText(0.4, "tool call"), "tool call");
+  assert.equal(rateText(0.4, "tool call", 2.5), "2.5/s");
   assert.equal(rateText(0, "idle"), "0.0/s");
   assert.equal(rateText(12.44, "editing"), "12.4/s");
+  assert.equal(hudRate(0.2, "tool call", 0, true), "tool call");
+  assert.equal(hudRate(14.2, "thinking", 0, true), "14.2 tok/s");
+  assert.equal(hudRate(0, "idle", 0, false), "— tok/s");
 });

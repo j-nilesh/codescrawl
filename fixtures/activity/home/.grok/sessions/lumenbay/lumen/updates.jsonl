@@ -1,0 +1,6 @@
+{"timestamp":1780308001,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"password=hunter2"}}}}
+{"timestamp":1780308002,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"tool_call","toolCallId":"a","rawInput":{"command":"echo sk-FAKE-secret","path":"/Users/demo/Lumenbay/src/wick.js"},"_meta":{"x.ai/tool":{"name":"read_file"}}}}}
+{"timestamp":1780308003,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"tool_call","toolCallId":"b","rawInput":{"command":"echo sk-FAKE-secret","path":"/Users/demo/Lumenbay/src/wick.js"},"_meta":{"x.ai/tool":{"name":"read_file"}}}}}
+{"timestamp":1780308004,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"tool_call","toolCallId":"c","rawInput":{"command":"echo sk-FAKE-secret","path":"/Users/demo/Lumenbay/src/wick.js"},"_meta":{"x.ai/tool":{"name":"read_file"}}}}}
+{"timestamp":1780308006,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"turn_completed"}}}
+{"timestamp":1780308008,"method":"session/update","params":{"sessionId":"lumen","update":{"sessionUpdate":"usage_update","content":{"type":"text","text":"sk-FAKE ghp_FAKE"}}}}
