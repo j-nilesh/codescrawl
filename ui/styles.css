@@ -178,3 +178,30 @@ body.compact .stage { min-height: 0; }
   body:not(.compact) main { grid-template-columns: 1fr; }
   body:not(.compact) .sessions { border-right: 0; border-bottom: 1px solid var(--line); max-height: 240px; }
 }
+.test-panel {
+  position: fixed;
+  top: 56px;
+  left: 12px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  z-index: 8;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  padding: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.test-panel[hidden] { display: none; }
+.tp-head, .tp-row, .tp-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tp-head { justify-content: space-between; margin-bottom: 8px; }
+.tp-diag { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin: 0 0 10px; }
+.tp-diag div { display: flex; justify-content: space-between; gap: 8px; }
+.tp-diag dt { color: var(--dim); }
+.tp-diag dd { margin: 0; }
+.tp-card { border: 1px solid var(--line); padding: 8px; margin-bottom: 8px; }
+.tp-field { display: grid; grid-template-columns: 84px 1fr 42px; gap: 6px; align-items: center; margin: 4px 0; font-size: 11px; }
+.tp-field select { font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
+.tp-read { text-align: right; color: var(--dim); }
+.tp-actions { margin: 8px 0; }
+.tp-json { width: 100%; font: inherit; font-size: 11px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
+.tp-path { color: var(--dim); font-size: 11px; margin: 6px 0 0; }

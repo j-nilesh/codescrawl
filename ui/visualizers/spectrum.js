@@ -1,3 +1,4 @@
+import { readKnob } from "../engine/knobs.js";
 import { accentLevel } from "../engine/signals.js";
 
 const BARS = 48;
@@ -31,12 +32,21 @@ export default {
     const theme = this.theme;
     ctx.clearRect(0, 0, w, h);
     const gap = w / BARS;
-    const activity = signals.activity ?? signals.energy;
-    const tool = accentLevel(signals.onsets, "tool");
-    const edit = accentLevel(signals.onsets, "edit");
-    const think = accentLevel(signals.onsets, "thinking");
-    const speed = signals.reducedMotion ? 0.35 : 1;
-    const follow = 1 - Math.exp(-dt / 0.12);
+    const pace = readKnob(signals, "pace", 1);
+    const sensitivity = readKnob(signals, "sensitivity", 1);
+    const rhythm = readKnob(signals, "rhythm", 1);
+    const movement = readKnob(signals, "movement", 1);
+    const smoothness = Math.max(0.05, readKnob(signals, "smoothness", 1));
+    const wave = readKnob(signals, "wave", 1);
+    const travelGain = readKnob(signals, "travel", 1);
+    const reflection = readKnob(signals, "reflection", 0.45);
+    const activity = (signals.activity ?? signals.energy) * sensitivity;
+    const tool = accentLevel(signals.onsets, "tool") * rhythm;
+    const edit = accentLevel(signals.onsets, "edit") * rhythm;
+    const think = accentLevel(signals.onsets, "thinking") * rhythm;
+    const speed = (signals.reducedMotion ? 0.35 : 1) * pace * movement * wave;
+    const follow = 1 - Math.exp(-dt / (readKnob(signals, "follow", 0.12) / smoothness));
+    const peakFollow = readKnob(signals, "peakFollow", 0.7) / smoothness;
     const sessions = signals.sessions || [];
     for (let i = 0; i < BARS; i += 1) {
       const wave =
@@ -44,7 +54,7 @@ export default {
         0.28 * Math.sin(signals.time * 1.4 * speed + i * 0.45) +
         0.16 * Math.sin(signals.time * 0.7 * speed + i * 0.19) +
         0.08 * Math.sin(signals.time * 2.3 * speed - i * 0.31);
-      const travel = tool * Math.exp(-(((i / BARS) - ((signals.time * 0.55 * speed) % 1)) ** 2) * 18);
+      const travel = tool * travelGain * Math.exp(-(((i / BARS) - ((signals.time * 0.55 * speed) % 1)) ** 2) * 18);
       const target =
         0.16 +
         activity * (0.22 + 0.5 * wave) +
@@ -53,7 +63,7 @@ export default {
         edit * (0.1 + 0.08 * Math.sin(signals.time * 8));
       this.levels[i] += (target - this.levels[i]) * follow;
       if (this.levels[i] > this.peaks[i]) this.peaks[i] = this.levels[i];
-      this.peaks[i] += (this.levels[i] - this.peaks[i]) * (1 - Math.exp(-dt / 0.7));
+      this.peaks[i] += (this.levels[i] - this.peaks[i]) * (1 - Math.exp(-dt / peakFollow));
       const baseline = h * 0.78;
       const maxBar = Math.max(4, baseline - 8);
       const bh = Math.min(this.levels[i] * h * 0.72, maxBar);
@@ -65,7 +75,7 @@ export default {
       ctx.globalAlpha = 0.92;
       ctx.fillRect(x, y, bw, bh);
       ctx.globalAlpha = 0.28;
-      ctx.fillRect(x, baseline, bw, Math.min(bh * 0.45, h - baseline));
+      ctx.fillRect(x, baseline, bw, Math.min(bh * reflection, h - baseline));
       ctx.globalAlpha = 1;
       ctx.fillStyle = theme.palette[3];
       const peakLift = edit * 6;

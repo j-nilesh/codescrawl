@@ -2,10 +2,13 @@ import { visualizers, themes } from "./registry.js";
 import { createEngine } from "./engine/signals.js";
 import { elapsedSeconds } from "./engine/elapsed.js";
 import { createPacer } from "./engine/pace.js";
+import { knobsFor, withKnobs } from "./engine/knobs.js";
+import { isNearBlank } from "./engine/blank.js";
 import { readPref, writePref } from "./storage.js";
 import { EMPTY_COPY, keysHint, startBackend } from "./boot.js";
 import { hudRate, rateText, sourceText, statusWord, tokenLabel } from "./format.js";
 import { runVisualSelfTest } from "./selftest.js";
+import { createTestPanel } from "./test-panel.js";
 
 const engine = createEngine();
 const pacer = createPacer();
@@ -26,6 +29,12 @@ let looping = false;
 let resizeTimer = 0;
 let testing = false;
 let clock = 0;
+let testPanel = null;
+let testMode = false;
+let frameMs = 0;
+let blankSample = 0;
+let nearBlank = false;
+let listStamp = "";
 
 const listEl = () => document.getElementById("list");
 const nowEl = () => document.getElementById("now");
@@ -84,6 +93,7 @@ function mount(id) {
   viz.init({ canvas, width: canvas.width, height: canvas.height, dpr, theme });
   viz.setTheme?.(theme);
   current = viz;
+  testPanel?.setPreset(presetId);
   document.querySelectorAll("[data-preset]").forEach((button) => {
     button.classList.toggle("on", button.dataset.preset === presetId);
   });
@@ -116,6 +126,16 @@ function rateLabel(session) {
 }
 
 function renderList() {
+  const stamp = JSON.stringify(sessions.map((session) => [session.id, session.project, session.status, session.action, session.tokens, session.active, hideDetails, compact]));
+  if (stamp === listStamp && testMode) {
+    const lead = sessions.find((session) => session.active) || sessions[0];
+    nowEl().textContent = lead ? `${hideDetails ? "Session" : lead.project} · ${lead.status}` : "Waiting";
+    const finite = sessions.some((session) => engine.rateFor(session.id) != null);
+    const leadStatus = lead ? lead.status : "idle";
+    rateEl().textContent = hudRate(overallRate, leadStatus, engine.sample().eventRate, finite);
+    return;
+  }
+  listStamp = stamp;
   const host = listEl();
   host.replaceChildren();
   if (sessions.length === 0) {
@@ -181,12 +201,34 @@ function frame(now) {
   const dt = elapsedSeconds(now, last);
   last = now;
   clock += dt;
+  frameMs = dt * 1000;
+  if (testMode && testPanel) {
+    const tick = testPanel.sim.step(dt);
+    sessions = tick.sessions;
+    for (const event of tick.events) pacer.push(event, clock);
+    renderList();
+  }
+  pacer.setPace(knobsFor(presetId).pace);
   for (const event of pacer.release(clock)) engine.mark(event);
   engine.note(sessions, dt);
-  const signals = engine.sample();
+  const signals = withKnobs(engine.sample(), presetId);
   overallRate = signals.tokenRate;
   current?.update(signals);
   current?.render(dt);
+  if (testPanel?.isOpen()) {
+    blankSample += 1;
+    if (blankSample >= 20) {
+      blankSample = 0;
+      nearBlank = isNearBlank(canvas, presetId);
+    }
+    testPanel.setDiagnostics({
+      mode: signals.mode,
+      activity: signals.activity,
+      events: signals.beat,
+      frameMs,
+      nearBlank,
+    });
+  }
   requestAnimationFrame(frame);
 }
 
@@ -345,12 +387,31 @@ async function runSelfTest() {
   });
 }
 
+async function enterTestMode() {
+  testMode = true;
+  mode = "TEST";
+  const modeLabel = document.getElementById("mode-label");
+  if (modeLabel) modeLabel.textContent = mode;
+  rawDetail = "Test panel. Synthetic Northwind, Paperkite, and Lumenbay only. Not reading live agent logs.";
+  sessions = testPanel ? testPanel.sim.views() : [];
+  renderList();
+  try {
+    await window.__TAURI__?.core?.invoke("enter_test_panel");
+  } catch {
+    /* The panel still runs when the command is unavailable. */
+  }
+}
+
 function applyBoot(flags) {
   bootFlags = flags;
   if (flags.preset) presetId = flags.preset;
   if (flags.theme) themeId = flags.theme;
   applyTheme(themeId);
   mount(presetId);
+  if (flags.test_panel) {
+    enterTestMode();
+    testPanel?.setOpen(true);
+  }
   if (flags.cycle) {
     const order = ["particles", "scope", "plasma", "geometry", "tunnel"];
     order.forEach((id, index) => {
@@ -363,9 +424,10 @@ function applyBoot(flags) {
 }
 
 function applyState(payload) {
+  if (testMode) return;
   sessions = payload.sessions || [];
   const now = clock;
-  for (const event of payload.events || []) pacer.push(event, now);
+  for (const event of payload.events || []) pacer.push(event, clock);
   mode = (payload.mode || "live").toUpperCase();
   const modeLabel = document.getElementById("mode-label");
   if (modeLabel) modeLabel.textContent = mode;
@@ -380,6 +442,13 @@ async function boot() {
   applyTheme(themeId);
   mount(presetId);
   renderList();
+  testPanel = createTestPanel(document.getElementById("test-panel-host"), {
+    onOpen: () => {
+      enterTestMode();
+    },
+    onKnobs: () => {},
+  });
+  testPanel.setPreset(presetId);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) startFrame();
   });
@@ -401,6 +470,14 @@ async function boot() {
     if (version && versionEl) versionEl.textContent = version;
   } catch {
     /* The version label stays blank when the command is unavailable. */
+  }
+  try {
+    await tauri.event.listen("open-test-panel", () => {
+      enterTestMode();
+      testPanel?.setOpen(true);
+    });
+  } catch {
+    /* Menu events are optional in a plain browser. */
   }
   await startBackend({
     invoke: (command) => tauri.core.invoke(command),

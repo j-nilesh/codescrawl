@@ -1,20 +1,28 @@
+import { readKnob } from "../engine/knobs.js";
 import { accentLevel } from "../engine/signals.js";
 
 const POINTS = 240;
 
 function waveAt(signals, x, laneShift) {
-  const speed = signals.reducedMotion ? 0.3 : 1;
-  const activity = signals.activity ?? signals.energy;
+  const pace = readKnob(signals, "pace", 1);
+  const sensitivity = readKnob(signals, "sensitivity", 1);
+  const movement = readKnob(signals, "movement", 1);
+  const ampGain = readKnob(signals, "amp", 1);
+  const freqGain = readKnob(signals, "freq", 1);
+  const smoothness = Math.max(0.05, readKnob(signals, "smoothness", 1));
+  const speed = ((signals.reducedMotion ? 0.3 : 1) * pace * movement) / smoothness;
+  const activity = (signals.activity ?? signals.energy) * sensitivity;
   const t = signals.time * speed;
-  const amp = 0.16 + activity * 0.55;
-  const freq = 2.1 + activity * 2.4 + laneShift;
+  const amp = (0.16 + activity * 0.55) * ampGain;
+  const freq = (2.1 + activity * 2.4 + laneShift) * freqGain;
   let y =
     Math.sin(x * freq + t * 1.7) * amp +
     Math.sin(x * (freq * 1.7) - t * 1.1) * amp * 0.35 +
     Math.sin(x * 9 + t * 3.2) * activity * 0.06;
-  const tool = accentLevel(signals.onsets, "tool");
-  const edit = accentLevel(signals.onsets, "edit");
-  const think = accentLevel(signals.onsets, "thinking");
+  const rhythm = readKnob(signals, "rhythm", 1);
+  const tool = accentLevel(signals.onsets, "tool") * rhythm;
+  const edit = accentLevel(signals.onsets, "edit") * rhythm;
+  const think = accentLevel(signals.onsets, "thinking") * rhythm;
   const center = (t * 0.35) % 1;
   const dist = Math.abs(x - center);
   y += tool * Math.exp(-dist * dist * 40) * 0.28;
@@ -46,7 +54,8 @@ export default {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
     const mid = h * 0.55;
-    const sessions = (signals.sessions || []).filter((session) => session.active).slice(0, 4);
+    const tracesMax = Math.max(1, Math.round(readKnob(signals, "traces", 4)));
+    const sessions = (signals.sessions || []).filter((session) => session.active).slice(0, tracesMax);
     const traces = sessions.length > 1 ? sessions : [null];
     traces.forEach((session, lane) => {
       ctx.beginPath();
@@ -63,7 +72,7 @@ export default {
       ctx.globalAlpha = session && lane > 0 ? 0.45 : 1;
       ctx.lineWidth = Math.max(2, canvas.height / 280);
       ctx.shadowColor = this.theme.glow;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = readKnob(signals, "glow", 12);
       ctx.stroke();
     });
     ctx.shadowBlur = 0;

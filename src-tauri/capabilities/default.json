@@ -9,6 +9,8 @@
     "allow-begin",
     "allow-report-selftest",
     "allow-start-demo",
-    "allow-set-compact"
+    "allow-set-compact",
+    "allow-enter-test-panel",
+    "allow-save-test-settings"
   ]
 }
