@@ -31,6 +31,7 @@ struct Shared {
     preset: Option<String>,
     theme: Option<String>,
     selftest: bool,
+    test_panel: bool,
     replay_dir: Option<PathBuf>,
     exit_after: Option<u64>,
     detail: Mutex<String>,
@@ -46,6 +47,7 @@ struct Boot {
     preset: Option<String>,
     theme: Option<String>,
     selftest: bool,
+    test_panel: bool,
     sessions: Vec<SessionView>,
     events: Vec<FeedEvent>,
     error: Option<String>,
@@ -57,6 +59,7 @@ struct Flags {
     theme: Option<String>,
     exit_after: Option<u64>,
     selftest: bool,
+    test_panel: bool,
     cycle: bool,
     dump_replay: bool,
 }
@@ -94,6 +97,7 @@ fn state_payload(shared: &Shared, mut events: Vec<FeedEvent>) -> Boot {
         preset: shared.preset.clone(),
         theme: shared.theme.clone(),
         selftest: shared.selftest,
+        test_panel: shared.test_panel,
         sessions: lock_mutex(&shared.sessions).clone(),
         events,
         error: None,
@@ -118,6 +122,13 @@ fn begin(app: AppHandle, state: State<'_, Arc<Shared>>) -> Boot {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
             app_exit.exit(0);
         });
+    }
+    if shared.test_panel {
+        *lock_mutex(&shared.mode) = "test".into();
+        *lock_mutex(&shared.detail) =
+            "Test panel. Synthetic Northwind, Paperkite, and Lumenbay only. Not reading live agent logs."
+                .into();
+        return boot(&shared);
     }
     if let Some(dir) = shared.replay_dir.clone() {
         let started = Instant::now();
@@ -221,6 +232,33 @@ fn set_compact(app: AppHandle, compact: bool) -> Result<(), String> {
             .map_err(|err| err.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn enter_test_panel(app: AppHandle, state: State<'_, Arc<Shared>>) -> Boot {
+    let shared = state.inner().clone();
+    shared.generation.fetch_add(1, Ordering::SeqCst);
+    shared.started.store(true, Ordering::SeqCst);
+    *lock_mutex(&shared.mode) = "test".into();
+    *lock_mutex(&shared.sessions) = Vec::new();
+    *lock_mutex(&shared.detail) =
+        "Test panel. Synthetic Northwind, Paperkite, and Lumenbay only. Not reading live agent logs."
+            .into();
+    let payload = boot(&shared);
+    emit_state(&app, &shared, Vec::new());
+    payload
+}
+
+#[tauri::command]
+fn save_test_settings(app: AppHandle, json: String) -> Result<String, String> {
+    if json.len() > 64_000 {
+        return Err("settings are too large".into());
+    }
+    let dir = app.path().app_data_dir().map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let path = dir.join("test-panel-settings.json");
+    std::fs::write(&path, json).map_err(|err| err.to_string())?;
+    Ok(path.display().to_string())
 }
 
 #[tauri::command]
@@ -776,6 +814,7 @@ fn flags_from_args() -> Flags {
         theme: None,
         exit_after: None,
         selftest: args.iter().any(|arg| arg == "--selftest"),
+        test_panel: args.iter().any(|arg| arg == "--test-panel"),
         cycle: args.iter().any(|arg| arg == "--cycle")
             || std::env::var("CODESCRAWL_CYCLE").ok().as_deref() == Some("1"),
         dump_replay: args.iter().any(|arg| arg == "--dump-replay"),
@@ -814,6 +853,40 @@ fn flags_from_args() -> Flags {
         }
     }
     flags
+}
+
+fn install_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let panel = MenuItem::with_id(
+        app,
+        "test-panel",
+        "Test Panel",
+        true,
+        Some("CmdOrCtrl+Shift+P"),
+    )?;
+    let view = Submenu::with_items(app, "View", true, &[&panel])?;
+    #[cfg(target_os = "macos")]
+    {
+        let app_menu = Submenu::with_items(
+            app,
+            "CodeScrawl",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, None, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::quit(app, None)?,
+            ],
+        )?;
+        let menu = Menu::with_items(app, &[&app_menu, &view])?;
+        app.set_menu(menu)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let menu = Menu::with_items(app, &[&view])?;
+        app.set_menu(menu)?;
+    }
+    Ok(())
 }
 
 fn dump_replay(dir: &Path) -> Result<(), String> {
@@ -861,7 +934,9 @@ pub fn run() {
         }
         return;
     }
-    let mode = if flags.replay.is_some() {
+    let mode = if flags.test_panel {
+        "test"
+    } else if flags.replay.is_some() {
         "replay"
     } else {
         "live"
@@ -878,6 +953,7 @@ pub fn run() {
         preset: flags.preset,
         theme: flags.theme,
         selftest: flags.selftest,
+        test_panel: flags.test_panel,
         replay_dir: flags.replay,
         exit_after: flags.exit_after,
         detail: Mutex::new("Fully local. No network calls, no telemetry, no accounts.".into()),
@@ -889,17 +965,25 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
+            install_menu(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
             Ok(())
         })
+        .on_menu_event(|app, event| {
+            if event.id() == "test-panel" {
+                let _ = app.emit("open-test-panel", ());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             begin,
             report_selftest,
             start_demo,
-            set_compact
+            set_compact,
+            enter_test_panel,
+            save_test_settings
         ])
         .run(tauri::generate_context!())
         .expect("failed to run CodeScrawl");

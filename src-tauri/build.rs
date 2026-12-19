@@ -5,6 +5,8 @@ fn main() {
             "report_selftest",
             "start_demo",
             "set_compact",
+            "enter_test_panel",
+            "save_test_settings",
         ]),
     ))
     .expect("failed to run tauri-build");

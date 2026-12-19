@@ -12,8 +12,13 @@ const BACKLOG = 2;
 export function createPacer() {
   const queue = [];
   let lastRelease = Number.NEGATIVE_INFINITY;
+  let pace = 1;
 
   return {
+    setPace(next) {
+      const value = Number(next);
+      pace = Number.isFinite(value) && value > 0 ? value : 1;
+    },
     push(event, now) {
       if (!event || !Number.isFinite(event.seq)) return;
       queue.push({
@@ -31,7 +36,7 @@ export function createPacer() {
       const released = [];
       const oldest = queue[0];
       const compressed = Boolean(oldest) && at - oldest.arrived > BACKLOG;
-      const gap = compressed ? COMPRESSED_GAP : GAP;
+      const gap = (compressed ? COMPRESSED_GAP : GAP) / pace;
       const limit = compressed ? 3 : 1;
       while (queue.length && released.length < limit && at - lastRelease >= gap) {
         released.push(queue.shift());

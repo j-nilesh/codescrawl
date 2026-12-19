@@ -1,3 +1,4 @@
+import { readKnob } from "../engine/knobs.js";
 import { accentLevel } from "../engine/signals.js";
 
 export default {
@@ -22,15 +23,23 @@ export default {
     ctx.clearRect(0, 0, w, h);
     const cx = w * 0.5;
     const cy = h * 0.55;
-    const activity = signals.activity ?? signals.energy;
-    const tool = accentLevel(signals.onsets, "tool");
-    const edit = accentLevel(signals.onsets, "edit");
-    const think = accentLevel(signals.onsets, "thinking");
-    const speed = signals.reducedMotion ? 0.25 : 1;
-    const rings = 5;
+    const pace = readKnob(signals, "pace", 1);
+    const sensitivity = readKnob(signals, "sensitivity", 1);
+    const rhythm = readKnob(signals, "rhythm", 1);
+    const movement = readKnob(signals, "movement", 1);
+    const spin = readKnob(signals, "spin", 1);
+    const breatheGain = readKnob(signals, "breathe", 1);
+    const orbitGain = readKnob(signals, "orbit", 1);
+    const activity = (signals.activity ?? signals.energy) * sensitivity;
+    const tool = accentLevel(signals.onsets, "tool") * rhythm;
+    const edit = accentLevel(signals.onsets, "edit") * rhythm;
+    const think = accentLevel(signals.onsets, "thinking") * rhythm;
+    const smoothness = Math.max(0.05, readKnob(signals, "smoothness", 1));
+    const speed = ((signals.reducedMotion ? 0.25 : 1) * pace * movement * spin) / smoothness;
+    const rings = Math.max(1, Math.round(readKnob(signals, "rings", 5)));
     for (let ring = rings; ring >= 1; ring -= 1) {
       const sides = 3 + (ring % 5);
-      const breathe = 1 + Math.sin(signals.time * 0.7 * speed + ring) * (0.03 + think * 0.04);
+      const breathe = 1 + Math.sin(signals.time * 0.7 * speed + ring) * (0.03 + think * 0.04) * breatheGain;
       const radius = (56 + ring * 34 + activity * 70) * breathe * (canvas.height / 700);
       ctx.beginPath();
       for (let i = 0; i <= sides; i += 1) {
@@ -62,7 +71,7 @@ export default {
     const sessions = (signals.sessions || []).filter((session) => session.active).slice(0, 4);
     sessions.forEach((session, index) => {
       const ang = signals.time * 0.4 * speed + index * 1.4;
-      const orbit = (150 + activity * 30) * (canvas.height / 700);
+      const orbit = (150 + activity * 30) * orbitGain * (canvas.height / 700);
       ctx.beginPath();
       ctx.arc(cx + Math.cos(ang) * orbit, cy + Math.sin(ang) * orbit * 0.72, 4 + activity * 3, 0, Math.PI * 2);
       ctx.fillStyle = index % 2 ? this.theme.palette[3] : this.theme.palette[2];
