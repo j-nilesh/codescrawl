@@ -181,8 +181,8 @@ body.compact .stage { min-height: 0; }
 .test-panel {
   position: fixed;
   top: 56px;
-  right: 12px;
-  width: min(340px, calc(100vw - 24px));
+  left: 12px;
+  width: min(320px, calc(100vw - 24px));
   max-height: calc(100vh - 96px);
   overflow: auto;
   z-index: 8;
